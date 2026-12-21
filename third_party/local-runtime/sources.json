@@ -1,0 +1,40 @@
+{
+  "termuxPackagesCommit": "f1a82df22a199347de0b505a9cfa1b664fa9b7a1",
+  "sources": [
+    {
+      "path": "third_party/local-runtime/sources/proot-5.1.107.104.tar.gz",
+      "url": "https://codeload.github.com/termux/proot/tar.gz/refs/tags/v5.1.107.104",
+      "sha256": "9d9d0901d6838c4f8d09240c69c40417e59c13dd836f77c12cfdb74ab97665dd"
+    },
+    {
+      "path": "third_party/local-runtime/sources/talloc-2.5.0.tar.gz",
+      "url": "https://www.samba.org/ftp/talloc/talloc-2.5.0.tar.gz",
+      "sha256": "912afa237510ae542a7733998eb18a12bcda35ab6729c8e2ddb43e8d0ebab007"
+    },
+    {
+      "path": "third_party/local-runtime/sources/libandroid-shmem-0.7.tar.gz",
+      "url": "https://codeload.github.com/termux/libandroid-shmem/tar.gz/refs/tags/v0.7",
+      "sha256": "1e5ff8459bc0a8c229dd8a94b27d119987e09ef3414331c2b5ebfff20b98e867"
+    },
+    {
+      "path": "third_party/local-runtime/termux-recipes/proot/build.sh",
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/f1a82df22a199347de0b505a9cfa1b664fa9b7a1/packages/proot/build.sh",
+      "sha256": "4aa5c7f352326844589ae6d65fc39dade79f3686ac7870d4193bb2c8cc21ac3f"
+    },
+    {
+      "path": "third_party/local-runtime/termux-recipes/proot/termux-chroot",
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/f1a82df22a199347de0b505a9cfa1b664fa9b7a1/packages/proot/termux-chroot",
+      "sha256": "71f5d77e680a029d0c053699b407bd4a45068153f1ec545eb1cd00b26dd36008"
+    },
+    {
+      "path": "third_party/local-runtime/termux-recipes/libtalloc/build.sh",
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/f1a82df22a199347de0b505a9cfa1b664fa9b7a1/packages/libtalloc/build.sh",
+      "sha256": "b722c5adb89e4d4ad4595dbba40be562d9894103a190777392c363b57b1a7201"
+    },
+    {
+      "path": "third_party/local-runtime/termux-recipes/libandroid-shmem/build.sh",
+      "url": "https://raw.githubusercontent.com/termux/termux-packages/f1a82df22a199347de0b505a9cfa1b664fa9b7a1/packages/libandroid-shmem/build.sh",
+      "sha256": "0262fc1342aedf7d14e2b6a2932c33e0ebc9bd1f4a80533bd0f2400c6ef9ccf3"
+    }
+  ]
+}

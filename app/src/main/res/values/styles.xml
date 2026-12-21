@@ -1,0 +1,12 @@
+<resources>
+    <style name="Base.Theme.CodeWorkbench" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">@bool/workbench_light_bars</item>
+        <item name="android:statusBarColor">@color/workbench_launch_surface</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowBackground">@color/workbench_launch_surface</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">@color/workbench_launch_accent</item>
+    </style>
+    <style name="Theme.CodeWorkbench" parent="Base.Theme.CodeWorkbench" />
+</resources>

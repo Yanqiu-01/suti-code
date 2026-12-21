@@ -1,0 +1,302 @@
+[
+  {
+    "id": "notosanssc",
+    "name": "思源黑体 · 简体",
+    "category": "中文",
+    "filename": "NotoSansSC[wght].ttf",
+    "bytes": 17772300,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/NotoSansSC%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanssc/OFL.txt"
+  },
+  {
+    "id": "notoserifsc",
+    "name": "思源宋体 · 简体",
+    "category": "中文",
+    "filename": "NotoSerifSC[wght].ttf",
+    "bytes": 25125512,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifsc/NotoSerifSC%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifsc/OFL.txt"
+  },
+  {
+    "id": "zcoolkuaile",
+    "name": "站酷快乐体",
+    "category": "手写",
+    "filename": "ZCOOLKuaiLe-Regular.ttf",
+    "bytes": 1514968,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolkuaile/ZCOOLKuaiLe-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolkuaile/OFL.txt"
+  },
+  {
+    "id": "zcoolxiaowei",
+    "name": "站酷小薇体",
+    "category": "中文",
+    "filename": "ZCOOLXiaoWei-Regular.ttf",
+    "bytes": 6313808,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolxiaowei/ZCOOLXiaoWei-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolxiaowei/OFL.txt"
+  },
+  {
+    "id": "zcoolqingkehuangyou",
+    "name": "站酷庆科黄油体",
+    "category": "中文",
+    "filename": "ZCOOLQingKeHuangYou-Regular.ttf",
+    "bytes": 8328684,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolqingkehuangyou/ZCOOLQingKeHuangYou-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolqingkehuangyou/OFL.txt"
+  },
+  {
+    "id": "longcang",
+    "name": "龙藏体",
+    "category": "手写",
+    "filename": "LongCang-Regular.ttf",
+    "bytes": 5162508,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/longcang/LongCang-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/longcang/OFL.txt"
+  },
+  {
+    "id": "liujianmaocao",
+    "name": "刘建毛草",
+    "category": "手写",
+    "filename": "LiuJianMaoCao-Regular.ttf",
+    "bytes": 4951804,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/liujianmaocao/LiuJianMaoCao-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/liujianmaocao/OFL.txt"
+  },
+  {
+    "id": "mashanzheng",
+    "name": "马善政楷书",
+    "category": "手写",
+    "filename": "MaShanZheng-Regular.ttf",
+    "bytes": 5857936,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/MaShanZheng-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/mashanzheng/OFL.txt"
+  },
+  {
+    "id": "zhimangxing",
+    "name": "志莽行书",
+    "category": "手写",
+    "filename": "ZhiMangXing-Regular.ttf",
+    "bytes": 4063532,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zhimangxing/ZhiMangXing-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/zhimangxing/OFL.txt"
+  },
+  {
+    "id": "notosanstc",
+    "name": "思源黑体 · 繁体",
+    "category": "中文",
+    "filename": "NotoSansTC[wght].ttf",
+    "bytes": 11941968,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstc/NotoSansTC%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstc/OFL.txt"
+  },
+  {
+    "id": "notoseriftc",
+    "name": "思源宋体 · 繁体",
+    "category": "中文",
+    "filename": "NotoSerifTC[wght].ttf",
+    "bytes": 16851596,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoseriftc/NotoSerifTC%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoseriftc/OFL.txt"
+  },
+  {
+    "id": "notosanshk",
+    "name": "思源黑体 · 香港",
+    "category": "中文",
+    "filename": "NotoSansHK[wght].ttf",
+    "bytes": 11905808,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanshk/NotoSansHK%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanshk/OFL.txt"
+  },
+  {
+    "id": "notoserifhk",
+    "name": "思源宋体 · 香港",
+    "category": "中文",
+    "filename": "NotoSerifHK[wght].ttf",
+    "bytes": 16828640,
+    "sample": "山水天地 日月星辰",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifhk/NotoSerifHK%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifhk/OFL.txt"
+  },
+  {
+    "id": "notosansjp",
+    "name": "Noto Sans · 日文",
+    "category": "东亚",
+    "filename": "NotoSansJP[wght].ttf",
+    "bytes": 9589900,
+    "sample": "山水天地 かなの風景",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/OFL.txt"
+  },
+  {
+    "id": "notoserifjp",
+    "name": "Noto Serif · 日文",
+    "category": "东亚",
+    "filename": "NotoSerifJP[wght].ttf",
+    "bytes": 13574352,
+    "sample": "山水天地 かなの風景",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifjp/NotoSerifJP%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifjp/OFL.txt"
+  },
+  {
+    "id": "notosanskr",
+    "name": "Noto Sans · 韩文",
+    "category": "东亚",
+    "filename": "NotoSansKR[wght].ttf",
+    "bytes": 10414588,
+    "sample": "산과 바다 별빛 아래",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/OFL.txt"
+  },
+  {
+    "id": "notoserifkr",
+    "name": "Noto Serif · 韩文",
+    "category": "东亚",
+    "filename": "NotoSerifKR[wght].ttf",
+    "bytes": 23795420,
+    "sample": "산과 바다 별빛 아래",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifkr/NotoSerifKR%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/notoserifkr/OFL.txt"
+  },
+  {
+    "id": "roboto",
+    "name": "Roboto",
+    "category": "西文",
+    "filename": "Roboto[wdth,wght].ttf",
+    "bytes": 488584,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/Roboto%5Bwdth%2Cwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/roboto/OFL.txt"
+  },
+  {
+    "id": "inter",
+    "name": "Inter",
+    "category": "西文",
+    "filename": "Inter[opsz,wght].ttf",
+    "bytes": 876576,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/OFL.txt"
+  },
+  {
+    "id": "sourcesans3",
+    "name": "Source Sans 3",
+    "category": "西文",
+    "filename": "SourceSans3[wght].ttf",
+    "bytes": 646340,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/sourcesans3/SourceSans3%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/sourcesans3/OFL.txt"
+  },
+  {
+    "id": "opensans",
+    "name": "Open Sans",
+    "category": "西文",
+    "filename": "OpenSans[wdth,wght].ttf",
+    "bytes": 532636,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OpenSans%5Bwdth%2Cwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/opensans/OFL.txt"
+  },
+  {
+    "id": "lato",
+    "name": "Lato",
+    "category": "西文",
+    "filename": "Lato-Regular.ttf",
+    "bytes": 656568,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/lato/Lato-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/lato/OFL.txt"
+  },
+  {
+    "id": "nunito",
+    "name": "Nunito",
+    "category": "西文",
+    "filename": "Nunito[wght].ttf",
+    "bytes": 276932,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/Nunito%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/nunito/OFL.txt"
+  },
+  {
+    "id": "poppins",
+    "name": "Poppins",
+    "category": "西文",
+    "filename": "Poppins-Regular.ttf",
+    "bytes": 160316,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/OFL.txt"
+  },
+  {
+    "id": "raleway",
+    "name": "Raleway",
+    "category": "西文",
+    "filename": "Raleway[wght].ttf",
+    "bytes": 312352,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/raleway/Raleway%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/raleway/OFL.txt"
+  },
+  {
+    "id": "merriweather",
+    "name": "Merriweather",
+    "category": "西文",
+    "filename": "Merriweather[opsz,wdth,wght].ttf",
+    "bytes": 4628080,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/merriweather/Merriweather%5Bopsz%2Cwdth%2Cwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/merriweather/OFL.txt"
+  },
+  {
+    "id": "playfairdisplay",
+    "name": "Playfair Display",
+    "category": "西文",
+    "filename": "PlayfairDisplay[wght].ttf",
+    "bytes": 300724,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/OFL.txt"
+  },
+  {
+    "id": "firacode",
+    "name": "Fira Code",
+    "category": "等宽",
+    "filename": "FiraCode[wght].ttf",
+    "bytes": 260364,
+    "sample": "code() => 0123 { hello }",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/firacode/FiraCode%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/firacode/OFL.txt"
+  },
+  {
+    "id": "ibmplexmono",
+    "name": "IBM Plex Mono",
+    "category": "等宽",
+    "filename": "IBMPlexMono-Regular.ttf",
+    "bytes": 135580,
+    "sample": "code() => 0123 { hello }",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/IBMPlexMono-Regular.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/ibmplexmono/OFL.txt"
+  },
+  {
+    "id": "caveat",
+    "name": "Caveat",
+    "category": "手写",
+    "filename": "Caveat[wght].ttf",
+    "bytes": 403648,
+    "sample": "AndCode · Create & explore",
+    "downloadUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/caveat/Caveat%5Bwght%5D.ttf",
+    "licenseUrl": "https://raw.githubusercontent.com/google/fonts/main/ofl/caveat/OFL.txt"
+  }
+]

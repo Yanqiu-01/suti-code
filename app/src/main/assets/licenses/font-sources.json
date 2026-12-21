@@ -1,0 +1,11 @@
+{
+  "source": "Anthropic Web WOFF2 + Adobe Source Han Serif SC (OFL 1.1) + Maple Mono NF v7.9 (OFL 1.1)",
+  "files": [
+    "app/src/main/res/font/anthropic_serif_sc_regular.ttf",
+    "app/src/main/res/font/anthropic_serif_sc_bold.ttf",
+    "app/src/main/res/font/anthropic_serif_italic.ttf",
+    "app/src/main/res/font/maple_mono_nf_regular.ttf",
+    "app/src/main/res/font/maple_mono_nf_bold.ttf",
+    "app/src/main/res/font/maple_mono_nf_italic.ttf"
+  ]
+}

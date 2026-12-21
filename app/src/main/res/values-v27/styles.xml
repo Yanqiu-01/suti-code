@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.CodeWorkbench" parent="Base.Theme.CodeWorkbench">
+        <item name="android:navigationBarColor">@color/workbench_launch_surface</item>
+        <item name="android:windowLightNavigationBar">@bool/workbench_light_bars</item>
+    </style>
+</resources>

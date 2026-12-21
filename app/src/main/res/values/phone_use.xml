@@ -1,0 +1,4 @@
+<resources>
+    <string name="phone_use_label">Suti-Code · 手机操作</string>
+    <string name="phone_use_description">在 Suti-Code 中为当前任务开启手机操作后，模型可以读取前台界面、打开应用、点击、滑动和输入。单独开启截图后，图片也会发给本轮模型。可从任务通知停止，或在此关闭服务。</string>
+</resources>

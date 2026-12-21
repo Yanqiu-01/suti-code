@@ -1,0 +1,5 @@
+<resources>
+    <bool name="workbench_light_bars">false</bool>
+    <color name="workbench_launch_surface">#211D25</color>
+    <color name="workbench_launch_accent">#DEC2F7</color>
+</resources>

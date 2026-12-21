@@ -1,0 +1,10 @@
+-- Room schema v4 derived from the shipped v3 fixture and FROM_3_TO_4 migration.
+-- From Room-generated 0.3.0 WorkbenchDatabase_Impl (schema v3).
+CREATE TABLE IF NOT EXISTS `projects` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `rootPath` TEXT NOT NULL, `originUri` TEXT NOT NULL, `copyStatus` TEXT NOT NULL, `profileId` TEXT NOT NULL, `lastTaskId` TEXT NOT NULL, `lastFile` TEXT NOT NULL, `tab` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE IF NOT EXISTS `profiles` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `baseUrl` TEXT NOT NULL, `encryptedKey` TEXT NOT NULL, `windowTokens` INTEGER, `model` TEXT NOT NULL, `protocol` TEXT NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE IF NOT EXISTS `tasks` (`id` TEXT NOT NULL, `projectId` TEXT NOT NULL, `profileId` TEXT NOT NULL, `providerName` TEXT NOT NULL, `baseUrl` TEXT NOT NULL, `model` TEXT NOT NULL, `protocol` TEXT NOT NULL, `prompt` TEXT NOT NULL, `references` TEXT NOT NULL, `state` TEXT NOT NULL, `error` TEXT NOT NULL, `history` TEXT NOT NULL, `windowTokens` INTEGER, `created` INTEGER NOT NULL, `updated` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE IF NOT EXISTS `events` (`id` TEXT NOT NULL, `taskId` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `detail` TEXT NOT NULL, `status` TEXT NOT NULL, `patchId` TEXT NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE IF NOT EXISTS `patches` (`id` TEXT NOT NULL, `projectId` TEXT NOT NULL, `taskId` TEXT NOT NULL, `path` TEXT NOT NULL, `before` TEXT, `after` TEXT NOT NULL, `baseHash` TEXT NOT NULL, `status` TEXT NOT NULL, `error` TEXT NOT NULL, `journalHash` TEXT NOT NULL, `undoContent` TEXT, `created` INTEGER NOT NULL, PRIMARY KEY(`id`));
+CREATE TABLE IF NOT EXISTS `context_snapshots` (`id` TEXT NOT NULL, `taskId` TEXT NOT NULL, `history` TEXT NOT NULL, `summary` TEXT NOT NULL, `automatic` INTEGER NOT NULL, `created` INTEGER NOT NULL, PRIMARY KEY(`id`));
+
+CREATE TABLE IF NOT EXISTS `composer_drafts` (`projectId` TEXT NOT NULL, `threadId` TEXT NOT NULL, `body` TEXT NOT NULL, `refs` TEXT NOT NULL, PRIMARY KEY(`projectId`, `threadId`));

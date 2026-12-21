@@ -1,0 +1,15 @@
+AndCode 手机编程环境开源组件
+
+PRoot 5.1.107.104 — Termux fork，GPL-2.0。
+https://github.com/termux/proot
+
+talloc 2.5.0 — Samba，LGPL-3.0（原始 Termux 包标注 GPL-3.0）。
+https://talloc.samba.org/
+
+libandroid-shmem 0.7 — Termux，BSD-3-Clause。
+https://github.com/termux/libandroid-shmem
+
+完整许可随 APK 保存在 runtime/licenses/。
+对应源码、构建配方、原始官方包、哈希和重打包脚本随 AndCode-source.zip 的 third_party/local-runtime/ 与 tools/ 一并交付。
+
+Ubuntu 与语言工具在首次准备时从 Ubuntu 官方仓库下载。Android SDK 在用户确认其许可后从 Google 官方下载。
