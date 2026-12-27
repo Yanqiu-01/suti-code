@@ -27,6 +27,28 @@ class ContextMeterTest {
   assertEquals("上次请求 · 服务端",other.contextMeter().source)
   assertEquals("上次请求 · 原模型",other.copy(modelId="different").contextMeter().source)
  }
+ @Test fun parallelThreadsNeverBorrowAnUnkeyedReport(){
+  val task=Rows.Task().apply{id="a";profileId="p";model="m"}
+  val foreign=ContextBudget(81000,79000,70000)
+  val state=WorkbenchUi(task=task,profileId="p",modelId="m",runningIds=setOf("a","b"),
+   usageTokens=1234,lastContextBudget=foreign,liveContextBudgets=mapOf("b" to foreign))
+  assertNull(state.contextAnchor())
+  assertEquals(1234,state.contextMeter().used)
+  assertNull(state.copy(liveContextBudgets=emptyMap()).currentLastContextBudget)
+  val own=ContextBudget(7200,7000,6800)
+  assertEquals(7000,state.copy(liveContextBudgets=mapOf("a" to own,"b" to foreign)).contextMeter().used)
+ }
+ @Test fun changedModelUsesLocalHistoryForBothDraftAndLabel(){
+  val t=Rows.Task().apply{id="a";profileId="p";model="before"}
+  val state=WorkbenchUi(task=t,profileId="p",modelId="after",historyTokens=1800,contextOverhead=200,
+   usageTokens=91000,savedBudget=ContextBudget(94000,91000,90000))
+  assertNull(state.contextAnchor())
+  assertEquals(2000,state.contextMeter().used)
+  val draft=state.copy(contextTokensExact=true,pendingEstimate=500 to "")
+  assertEquals(2500,draft.contextMeter().used)
+  assertEquals("发送前估算 · 本地估算 2K + 待发送 500",draft.contextMeter().source)
+  assertEquals(2500,draft.submissionBudget()?.decisionTokens)
+ }
  @Test fun gridHandlesZeroOverflowAndUnknownParts(){
   val meter=ContextMeter(0,1024,"本地估算")
   assertTrue(contextGrid(emptyList(),meter).all{it<0})

@@ -1,11 +1,22 @@
-# Suti-Code 1.4.7（100）验证说明
+# Suti-Code 1.5.2（103）验证说明
 
-本次基于 Suti-Code 1.4.6（99）源码构建 1.4.7（100）。以下验证均在 1.4.7 候选源码上完成：
-- 完整 `:app:testDebugUnitTest` 通过，0 失败；覆盖应用单元测试。
-- 核心测试通过：`ExpandedReadLimitTest`、`CoreBatch1FixesTest`、`CoreBatch2FixesTest`。
-- 聚焦 Compose/Robolectric 界面测试通过：引用卡片与图片编辑、相册图片/视频、引用格式化，以及首节点回退后再次发送。
-- `run-runner-tests.py` 的 31 项、`test-dex-strings.py` 的 8 项和 Room v1–v7 数据迁移检查全部通过。
-- Release APK 使用原发布证书签名，采用 Build Tools 36.1.0 完成 16 KiB 对齐、v1/v2/v3 签名；校验包名、版本、应用名、签名和 ZIP 内容。源码包排除本机配置、签名密钥及构建产物。
+1.5.2 基于 1.5.1，集中调整设置分栏与模型连接入口，并修复命令步骤关联及高刷新率投票撤销。
+
+- 设置首页拆分为“模型与会话 / 模型策略 / 工具与执行 / 诊断”；“手机与网络”改为“手机工具”，诊断页面改为“运行诊断”。
+- 路由组、子组模型、压缩模型、请求标识（UA）在设置首页和模型连接页直接可见；设置页面使用类型化页面 ID 和返回栈。
+- `run_command` 与 `command_job` 通过父事件 ID 精确关联；运行中优先显示实时 stdout，完成后显示命令收据，并覆盖孤立回执、乱序回执和重复回执。
+- 高刷新率模式失配和窗口停止时撤销旧投票并立即更新诊断快照；大命令收据和子组报告继续按需加载。
+- 已执行 `:core:test`：54 个测试套件、574 项，1 项跳过，0 失败（573 项通过）。
+- 已执行 `-PguiTests=true :app:testDebugUnitTest`：78 个测试套件、600 项，0 失败；其中 GUI 源集 23 个套件、289 项，全部通过。
+- 已执行 Release 构建、原发布证书签名、APK v2 签名校验、ARM `aapt2` 清单/资源校验、ZIP CRC 和存储条目对齐校验；交付 APK 保持 `dev.andcode.workbench`、`versionCode 103`、`versionName 1.5.2`、`minSdk 26`、`targetSdk 35`、`largeHeap=true`。
+- 长轮次 Java OOM 效果尚未在真机上复验；本报告中的单测、离屏界面测试和构建校验不替代真机长轮次验证。
+
+
+本版基于 Suti-Code 1.5.0（101）源码修复长轮次、大批量文件修改场景下的真机 Java OOM 隐患，并升至 1.5.1（102）。
+- 历史补丁 UI 轻量化与按需加载 Diff：非 `PENDING` 补丁不再常驻整文件 `before`/`after`/`undoContent`；`MemoryBoundedUiLoadTest` 覆盖轻量化策略、合并 `read_file` 延迟拼接、大工具输出（含已完成大 `command_job`）按需加载，以及 `run_command`（执行检查）与 `command_job`（手机本地命令）合并为单条步骤。
+- 启用 `android:largeHeap="true"`，为断流续写增加 8 MiB 累计保护，并在诊断报告增加脱敏 `javaHeapMiB` 指标。
+- 已完成 `:core:test`（573 项，1 skipped，0 失败）、`:app:testDebugUnitTest`（308 项，0 失败）、Release 构建与 `apksigner` / ARM `aapt2` / 16 KiB `zipalign` / ZIP CRC 核验；真机长轮次内存表现仍以真机实测为准。
+- Release APK 使用原发布证书签名；源码包排除本机配置、签名密钥及构建产物。
 
 以下为原工程历史报告，测试数量和 SHA-256 不适用于 1.4.6。
 

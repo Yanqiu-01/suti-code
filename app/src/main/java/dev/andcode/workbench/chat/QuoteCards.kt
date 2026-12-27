@@ -330,7 +330,13 @@ internal fun SentQuoteCards(
             }
             if (entry.feedback.isNotBlank()) {
               Text("批注", style = MaterialTheme.typography.labelMedium, color = c.primary)
-              Text(entry.feedback, style = MaterialTheme.typography.bodyMedium, color = c.onSurface)
+              Text(
+                entry.feedback,
+                modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                  .testTag("sent-quote-feedback-details"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.onSurface,
+              )
             }
           }
         }
@@ -385,6 +391,8 @@ internal fun SentQuoteCards(
             HorizontalDivider(thickness = 0.5.dp, color = c.outlineVariant.copy(alpha = 0.45f))
             Text(
               entry.feedback.trim(),
+              maxLines = 3,
+              overflow = TextOverflow.Ellipsis,
               style = MaterialTheme.typography.bodyMedium,
               color = c.onSurface,
             )

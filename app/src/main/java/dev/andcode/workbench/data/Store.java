@@ -28,6 +28,10 @@ import java.util.List;
  @Query(PREVIEWS+BY_RECENCY) List<Rows.Task> historyPreviews();
  @Query(PREVIEWS+"WHERE projectId=:projectId"+BY_RECENCY) List<Rows.Task> projectTasks(String projectId);
  @Query(PREVIEWS+"WHERE id=:id") Rows.Task taskPreview(String id);
+ // Keep the cursor bounded even when an old reply or tool event spans multiple MiB.
+ class RecallLine { public String kind="", body=""; }
+ @Query("SELECT kind,CASE WHEN kind='assistant' AND length(detail)>4096 THEN substr(detail,1,2048)||'…'||substr(detail,-2048) ELSE substr(detail,1,4097) END AS body FROM events WHERE taskId=:taskId AND status='COMPLETED' AND kind IN ('user','assistant') AND detail!='' ORDER BY created DESC,rowid DESC LIMIT 33")
+ List<RecallLine> recallLines(String taskId);
  // The database keeps TEXT. Project only small values into the cursor; collect large
  // fields in one transaction. A UTF-8 character may straddle two byte slices.
  int BODY_BYTES=262144;
@@ -82,6 +86,15 @@ import java.util.List;
  @Query(EVENT_HEAD+"WHERE id=:id") EventHead eventHead(String id);
  String EVENT_HEADER="SELECT id,taskId,kind,title,status,patchId,created,outputTokens,outputEstimated,detailVersion,CASE WHEN "+DETAIL_BYTES+"<=4096 THEN detail ELSE '' END AS detail, "+DETAIL_BYTES+" AS detailBytes,'' AS detailHead,'' AS detailMiddle,'' AS detailTail FROM events ";
  @Query(EVENT_HEADER+"WHERE taskId=:taskId ORDER BY created ASC,rowid ASC") List<EventHead> taskEventHeaders(String taskId);
+
+ // Called on each main model request. Never hydrate tool outputs or complete reports here.
+ class SubagentHead {
+  public String id="", title="", status="", preview="";
+ }
+ @Query("SELECT id,title,status,substr(detail,1,241) AS preview FROM events WHERE taskId=:taskId AND kind='subagent' ORDER BY created ASC,rowid ASC")
+ List<SubagentHead> subagentHeads(String taskId);
+ @Query(EVENT_HEAD+"WHERE taskId=:taskId AND kind='subagent' AND id=:id") EventHead subagentHead(String taskId,String id);
+ @Transaction default Rows.Event subagentEvent(String taskId,String id){return withDetail(subagentHead(taskId,id));}
  @Query("SELECT substr(CAST(detail AS BLOB),:start,"+BODY_BYTES+") FROM events WHERE id=:id") byte[] detailSlice(String id,int start);
  private Rows.Event withDetail(EventHead row){
   if(row==null)return null;

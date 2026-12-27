@@ -53,7 +53,7 @@ internal suspend fun Workspace.referenceHits(folder:String,query:String):List<Fi
  Column(Modifier.fillMaxSize().padding(horizontal=12.dp)){
   Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){IconButton(onClick=close,modifier=Modifier.semantics{contentDescription="取消引用选择"}){Glyph("back")};Text("引用文件",style=MaterialTheme.typography.titleMedium,modifier=Modifier.weight(1f));Text("已选 ${chosen.size} 项",style=MaterialTheme.typography.labelMedium)}
   if(library!=null&&s.effectiveWorkDirectory)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(selected=!phone,onClick={phone=false},label={Text("工作目录")});FilterChip(selected=phone,onClick={phone=true},label={Text("手机存储")})}
-  if(phone && library!=null)Box(Modifier.weight(1f)){PhoneLibraryPane(s.copy(references=chosen),library,{key->toggle(key);if(s.effectiveWorkDirectory)phone=false},{if(!s.effectiveWorkDirectory)close() else phone=false},staging=true)}
+  if(phone && library!=null)Box(Modifier.weight(1f)){PhoneLibraryPane(s.copy(references=chosen),library,{key->toggle(key)},{if(!s.effectiveWorkDirectory)close() else phone=false},staging=true)}
   else{
    if(folder.isNotBlank())TextButton(onClick=::up,modifier=Modifier.testTag("reference-up")){Text("上一级 · $folder",maxLines=1)}
    OutlinedTextField(query,{query=it.take(240)},singleLine=true,label={Text("搜索文件名或路径")},modifier=Modifier.fillMaxWidth().testTag("reference-search"))

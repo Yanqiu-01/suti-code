@@ -40,6 +40,10 @@ internal class AppDiagnostics(private val app:Application) {
  private fun header()="Suti-Code ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nstarted=$started\nandroid=${Build.VERSION.SDK_INT}\ndevice=${DiagnosticText.label(Build.MANUFACTURER)} ${DiagnosticText.label(Build.MODEL)}"
  @Synchronized private fun contextSnapshot()=buildString {
   append("taskActive=").append(taskActive).append("\ntaskPhase=").append(taskPhase)
+  val rt=Runtime.getRuntime()
+  val heapUsedMiB=((rt.totalMemory()-rt.freeMemory())/(1024L*1024L)).coerceAtLeast(0L)
+  val heapMaxMiB=(rt.maxMemory()/(1024L*1024L)).coerceAtLeast(0L)
+  append("\njavaHeapMiB=").append(heapUsedMiB).append('/').append(heapMaxMiB)
   append("\nrequestedHz=").append(display.requestedHz).append("\nobservedHz=").append(display.observedHz)
   append("\nmode=").append(display.modeId).append(' ').append(display.width).append('x').append(display.height)
   append("\nsupportedHz=").append(display.availableHz.joinToString(","))

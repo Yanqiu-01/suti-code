@@ -83,16 +83,16 @@ internal fun SkillsSettings(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
-        Text("技能保存在主目录的 .agents/skills/，可在文件页查看和编辑。启用后，正文会发送给当前模型供应商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-      item {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           Button(enabled = canCreate && !importing, onClick = { creating = true }) { Text("新建 Skill") }
           OutlinedButton(enabled = canCreate && !importing, onClick = { importSkill.launch(arrayOf("text/markdown", "text/plain", "*/*")) }) { Text(if (importing) "正在读取…" else "导入 SKILL.md") }
           TextButton(enabled = !loading, onClick = onRefresh, modifier = Modifier.testTag("skills-refresh")) { Text(if (loading) "正在刷新…" else "刷新") }
         }
       }
-      if (skills.isEmpty() && !loading) item { Text("还没有 Skill。新建后会写入主目录，或导入现有的 SKILL.md。", style = MaterialTheme.typography.bodyMedium) }
+      if (skills.isEmpty() && !loading) item { Text("暂无 Skill", style = MaterialTheme.typography.bodyMedium) }
+      if (skills.isNotEmpty()) item {
+        Text("启用后，正文将发送给当前模型供应商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
       if (skills.size >= SkillCatalog.MAX_SKILLS) item {
         Text("最多显示 ${SkillCatalog.MAX_SKILLS} 项技能。请先整理技能目录再新增。", style = MaterialTheme.typography.bodySmall)
       }
@@ -120,7 +120,7 @@ internal fun SkillsSettings(
               TextButton(enabled = !locked, onClick = { editing = skill }, modifier = Modifier.testTag("skill-edit-${skill.id}")) { Text("编辑") }
               TextButton(enabled = !locked, onClick = { deleting = skill }, modifier = Modifier.testTag("skill-delete-${skill.id}")) { Text("删除") }
             }
-            Text("${skill.body.length} 字符 · ${if (skill.enabled) "已启用" else "已停用"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${skill.body.length} 字符", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
         }
       }

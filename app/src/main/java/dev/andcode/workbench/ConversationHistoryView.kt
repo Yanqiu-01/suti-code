@@ -33,16 +33,19 @@ internal fun ConversationEntry(
   onDelete: () -> Unit,
   short: Boolean = false,
   onCopyId: (String) -> Unit = {},
+  sidebarOrder: SidebarOrder? = null,
+  recentIds: List<String> = emptyList(),
 ) {
   val c = MaterialTheme.colorScheme
   val title = task.prompt.lineSequence().firstOrNull { it.isNotBlank() }?.take(120) ?: "未命名会话"
   val confirming = armed.value == task.id
   if (confirming) BackHandler { armed.value = null }
   Surface(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().then(sidebarOrder?.layer(task.id) ?: Modifier),
     shape = InkLayout.row,
     color =
       when {
+        sidebarOrder?.held == task.id -> c.secondaryContainer
         short -> sidebarSelectionColor(selected)
         selected -> c.primaryContainer
         else -> c.surface
@@ -51,7 +54,8 @@ internal fun ConversationEntry(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
       Column(
         Modifier.weight(1f)
-          .combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { onCopyId(task.id) }, onLongClickLabel = "复制会话 ID")
+          .then(if (sidebarOrder != null) sidebarOrder.gesture(task.id, recentIds, onOpen, onCopyId)
+            else Modifier.combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { onCopyId(task.id) }, onLongClickLabel = "复制会话 ID"))
           .testTag("open-thread-" + task.id)
           .heightIn(min = 52.dp)
           .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -66,7 +70,12 @@ internal fun ConversationEntry(
           overflow = TextOverflow.Ellipsis,
         )
         Text(
-          meta,
+          when {
+            sidebarOrder == null || sidebarOrder.held != task.id -> meta
+            sidebarOrder.dragging -> "松手保存排序"
+            recentIds.size > 1 -> "松手复制 · 拖动排序"
+            else -> "松手复制会话 ID"
+          },
           Modifier.fillMaxWidth(),
           style = MaterialTheme.typography.labelSmall,
           color = c.onSurfaceVariant,

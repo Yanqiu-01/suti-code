@@ -55,6 +55,28 @@ internal fun rememberStableActivitySummary(
   return if (!live) summary else displayed
 }
 
+internal const val LIVE_PHASE_DEBOUNCE_MS = 700L
+private val STABLE_LIVE_PHASE_LABELS = setOf("工作中", "思考中", "回复中", "准备工具", "子组运行中")
+
+/** Keep short work/think phase fluctuations from making the live status pill flicker. */
+@Composable
+internal fun rememberStableLivePhaseLabel(
+  label: String,
+  active: Boolean,
+  key: String,
+  debounceMs: Long = LIVE_PHASE_DEBOUNCE_MS,
+): String {
+  if (!active || label !in STABLE_LIVE_PHASE_LABELS) return label
+  var displayed by remember(key) { mutableStateOf(label) }
+  LaunchedEffect(key, label, debounceMs) {
+    if (label != displayed) {
+      delay(debounceMs)
+      displayed = label
+    }
+  }
+  return displayed
+}
+
 /**
  * Subtle, restrained diagonal light sweep inspired by desktop coding workbenches.
  * Only animates while [active] is true so idle rows consume zero animation frames.

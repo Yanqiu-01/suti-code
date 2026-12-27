@@ -63,9 +63,11 @@ internal class AndroidPhoneTools(
  var error by remember{mutableStateOf("")}
  Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).testTag("phone-tools-panel"),verticalArrangement=Arrangement.spacedBy(12.dp)){
   if(active||s.planMode)Text(if(active)"运行中" else "计划模式",style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+  Text("网络工具",style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary)
   InkGroup{
    AccessRow("后台 curl",access.curl,editable,"access-curl"){select(access.copy(curl=it))}
   }
+  Text("设备权限",style=MaterialTheme.typography.titleSmall,color=MaterialTheme.colorScheme.primary)
   InkGroup{
    val phoneStatus=when {
     screenBusyByOther && !access.screen -> "其他会话使用中"

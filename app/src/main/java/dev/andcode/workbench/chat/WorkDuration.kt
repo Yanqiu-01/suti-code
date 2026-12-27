@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import dev.andcode.core.StepUsage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -199,6 +200,28 @@ internal fun rememberWorkTick(enabled: Boolean): State<Long> {
   }
 }
 
+internal data class WorkFigures(val total: TokenAccum, val part: Int = 0, val done: Int = 0)
+
+/** Sample the latest figures, not every parser delta. A null hand-off from the
+ * stream to the stored event must not clear the last visible count for a frame. */
+@Composable
+internal fun rememberWorkFigures(current: WorkFigures?): WorkFigures? {
+  val latest by rememberUpdatedState(current)
+  var visible by remember { mutableStateOf(current) }
+  LaunchedEffect(current != null) {
+    if (current == null) {
+      delay(600L)
+      visible = null
+    } else {
+      snapshotFlow { latest }.collect { next ->
+        if (next != null) visible = next
+        delay(400L)
+      }
+    }
+  }
+  return visible
+}
+
 @Composable
 internal fun LiveWorkStatus(
   runtime: RuntimeStatus,
@@ -214,25 +237,42 @@ internal fun LiveWorkStatus(
   val usageStream = remember(streams, liveReply?.taskId, liveReply?.id) {
     liveReply?.let { streams?.observeUsage(it.taskId, it.id) }
   }
-  val usage = if (usageStream == null) null else usageStream.collectAsStateWithLifecycle().value
+  val usage = key(usageStream) { usageStream?.collectAsStateWithLifecycle()?.value }
   val phaseLabel = usage?.hint ?: when {
-    liveReply?.kind == "context" -> if (runtime.retryAt > System.currentTimeMillis()) "压缩等待重试" else "压缩中"
-    label == "已用时" -> label
-    label == "压缩中" -> if (usage?.phase == StepUsage.Phase.RETRY) "等待重试" else label
-    usage?.phase == StepUsage.Phase.THINK -> "思考中"
-    usage?.phase == StepUsage.Phase.TEXT -> "回复中"
-    usage?.phase == StepUsage.Phase.ARGUMENTS -> "准备工具"
-    usage?.phase == StepUsage.Phase.RETRY -> "等待重试"
-    else -> label
-  }
+     liveReply?.kind == "context" -> if (runtime.retryAt > System.currentTimeMillis()) "压缩等待重试" else "压缩中"
+     label == "已用时" -> label
+     label == "压缩中" -> if (usage?.phase == StepUsage.Phase.RETRY) "等待重试" else label
+     usage?.phase == StepUsage.Phase.THINK -> "思考中"
+     usage?.phase == StepUsage.Phase.TEXT -> "回复中"
+     usage?.phase == StepUsage.Phase.ARGUMENTS -> "准备工具"
+     usage?.phase == StepUsage.Phase.RETRY -> "等待重试"
+     else -> label
+   }
+   val stablePhaseLabel = rememberStableLivePhaseLabel(
+     phaseLabel,
+     runtime.active,
+     runtime.runs.values.singleOrNull()?.leaseId.orEmpty(),
+   )
   val count = usage?.tokens ?: liveReply?.outputTokens
   val total = turnCompletedTokens.plus(count, usage?.estimated ?: liveReply?.outputEstimated ?: true)
-  val parts = buildList {
-    add(phaseLabel)
-    usage?.takeIf { it.part > 0 }?.let { add("第${it.part}段 ${it.done}%") }
-    if (total.hasAny) add(usageLabel(total.tokens, total.estimated))
-    if (elapsed >= MIN_VISIBLE_DURATION_MS) add(formatClockDuration(elapsed))
+  val figures = rememberWorkFigures(
+    if (total.hasAny || (usage?.part ?: 0) > 0) WorkFigures(total, usage?.part ?: 0, usage?.done ?: 0) else null
+  )
+  val text = remember(stablePhaseLabel, figures) {
+    buildList {
+      add(stablePhaseLabel)
+      if (figures != null) {
+        if (figures.part > 0) add("第${figures.part}段 ${figures.done}%")
+        val value = figures.total
+        if (value.hasAny) {
+          val compact = if (value.tokens in 1000L..Int.MAX_VALUE.toLong()) shortTokens(value.tokens.toInt()) else value.tokens.toString()
+          add((if (value.estimated) "≈" else "") + compact + " tokens")
+        }
+      }
+    }.joinToString(" · ")
   }
+  val labelStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum")
+  val ink = scheme.onSurfaceVariant.copy(alpha = .88f)
   val pillShape = RoundedCornerShape(10.dp)
   Box(
     modifier =
@@ -244,18 +284,24 @@ internal fun LiveWorkStatus(
         .then(if (runtime.active) Modifier.testTag("live-work-shimmer") else Modifier),
   ) {
     Row(
-      modifier = Modifier.testTag("live-work-status").padding(horizontal = 7.dp, vertical = 3.dp),
+      modifier = Modifier.testTag("live-work-status")
+        .widthIn(min = if (figures != null) 204.dp else 104.dp)
+        .padding(horizontal = 7.dp, vertical = 3.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
       Box(Modifier.size(5.dp).background(HighlightAmber, CircleShape))
       Text(
-        parts.joinToString(" · "),
-        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-        color = scheme.onSurfaceVariant.copy(alpha = .88f),
-        maxLines = if (liveReply?.kind == "context") 2 else 1,
+        text,
+        modifier = Modifier.weight(1f, fill = figures != null),
+        style = labelStyle,
+        color = ink,
+        maxLines = if (liveReply?.kind == "context" || usage?.hint != null) 2 else 1,
         overflow = TextOverflow.Ellipsis,
       )
+      if (elapsed >= MIN_VISIBLE_DURATION_MS) {
+        Text(formatClockDuration(elapsed), style = labelStyle, color = ink, maxLines = 1)
+      }
     }
   }
 }

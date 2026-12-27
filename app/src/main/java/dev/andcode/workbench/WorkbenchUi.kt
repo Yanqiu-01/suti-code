@@ -197,6 +197,7 @@ data class WorkbenchUi(
       access = phoneAccess,
       editable = effectiveEditable,
       imageApi = true,
+      transfer = editScope.hasAny && !manualApproval,
     )
 
   private fun systemWith(tools: JsonArray) =
@@ -285,7 +286,9 @@ data class WorkbenchUi(
   val currentLastContextBudget: ContextBudget?
     get() =
       task?.id?.takeIf { it in activeRunningIds }?.let { id ->
-        liveContextBudgets[id] ?: lastContextBudget
+        liveContextBudgets[id] ?: lastContextBudget?.takeIf {
+          liveContextBudgets.isEmpty() && activeRunningIds.singleOrNull() == id
+        }
       }
 
   fun isTaskRunning(taskId: String?): Boolean =

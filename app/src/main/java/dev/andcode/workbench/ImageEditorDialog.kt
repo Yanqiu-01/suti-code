@@ -273,7 +273,8 @@ internal fun ImageEditorDialog(
   confirmLabel: String = "完成",
   onDismiss: () -> Unit,
   onSave: (ByteArray, String) -> Unit,
-) {
+) = androidx.compose.runtime.key(sourceFile) {
+  // Batch editing reuses this call site. Reset the save lock and decoded bitmap together.
   val palette = remember {
     listOf(
       Color(0xFFFF4D4F),
@@ -373,6 +374,7 @@ internal fun ImageEditorDialog(
           FilledTonalButton(
             enabled = !saving && bitmapState?.isSuccess == true,
             onClick = {
+              if (saving) return@FilledTonalButton
               val bmp = bitmapState?.getOrNull() ?: return@FilledTonalButton
               saving = true
               val spec = ImageEditSpec(strokes, texts, cropRect, cropShape)

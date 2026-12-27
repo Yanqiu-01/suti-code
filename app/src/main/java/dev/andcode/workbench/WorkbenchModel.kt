@@ -93,7 +93,7 @@ class WorkbenchModel(
     @Volatile var taskId: String = ""
     @Volatile var job: Job? = null
     @Volatile var activeAgent: Agent? = null
-    @Volatile var deliver: (suspend (ComposerDraft, String, ChatQuote?, ContextBudget?) -> Boolean)? = null
+    @Volatile var deliver: (suspend (ComposerDraft, String, ChatQuote?, ContextBudget?, RecallPreview?) -> Boolean)? = null
     @Volatile var turnStop: TaskStopSignal? = null
     val queueLock = Any()
     val queuedMessages = ArrayDeque<String>()
@@ -1187,7 +1187,7 @@ class WorkbenchModel(
               "",
             )
           replyStreams.open(task.id, eventId)
-          val rows = repo.events(task.id)
+          val rows = repo.uiEvents(task.id)
           _ui.update { if (it.task?.id == task.id) it.copy(events = rows) else it }
           val compactApi =
             ApiClient(
@@ -1342,6 +1342,15 @@ class WorkbenchModel(
     }
   }
 
+  internal suspend fun loadPatchBody(id: String): Rows.Patch? = repo.patch(id)
+
+  internal suspend fun loadEventDetail(event: Rows.Event): String =
+    when {
+      event.detailLoaded -> event.detail
+      event.mergedIds.isNotEmpty() -> repo.eventDetails(event.mergedIds)
+      else -> repo.eventDetail(event.id)
+    }
+
   fun closeReview() {
     _ui.update { it.copy(reviewPatchId = "") }
   }
@@ -1399,7 +1408,7 @@ class WorkbenchModel(
         if (active) {
           val target = next.takeIf(String::isNotEmpty)?.let { repo.task(it) }
           val d = drafts.load(DraftKey(t.projectId, next))
-          val events = target?.let { repo.events(it.id) } ?: emptyList()
+          val events = target?.let { repo.uiEvents(it.id) } ?: emptyList()
           val goal = savedTarget(t.projectId, target?.id)
           val goalPlan = savedPlan(t.projectId, target?.id)
           val planMode = savedPlanMode(t.projectId, target?.id)
@@ -1559,7 +1568,7 @@ class WorkbenchModel(
     val task = if (reuseLive) old.task else selected?.let { row ->
       preloadedTask?.takeIf { it.id == row.id && it.projectId == id } ?: repo.task(row.id)
     }
-    val patches = repo.patches(id, old.patches)
+    val patches = repo.uiPatches(id, old.patches)
     val editScope = repo.editScopes.load(id, task?.id)
     val diagnosis = repo.describeWorkspace(project, bound, phone.granted(), editScope)
     if (_ui.value.project?.id != id || navigation != ticket || generation != refreshGeneration)
@@ -1571,7 +1580,7 @@ class WorkbenchModel(
     val needsDraft = old.projectLoading || old.task?.id != task?.id
     val draft = if (needsDraft) drafts.load(DraftKey(id, task?.id.orEmpty())) else null
     val events = if (reuseLive || task == null) emptyList()
-      else turnEvents.withLivePreviews(repo.events(task.id, old.events))
+      else turnEvents.withLivePreviews(repo.uiEvents(task.id, old.events))
     val targetGoal = savedTarget(id, task?.id)
     val goalPlan = savedPlan(id, task?.id)
     val planMode = savedPlanMode(id, task?.id)
@@ -1711,7 +1720,7 @@ class WorkbenchModel(
           preloadedTask?.takeIf { it.id == task.id && it.projectId == task.projectId }
             ?: repo.task(task.id)
             ?: error("会话已不存在")
-        val events = turnEvents.withLivePreviews(repo.events(task.id, _ui.value.events))
+        val events = turnEvents.withLivePreviews(repo.uiEvents(task.id, _ui.value.events))
         val draftKey = DraftKey(task.projectId, task.id)
         if (navigation != ticket || _ui.value.project?.id != task.projectId) return@launch
         withContext(Dispatchers.IO) { repo.dao.selectThread(task.projectId, task.id) }
@@ -1824,9 +1833,9 @@ class WorkbenchModel(
           remove(goalPlanKey(source.projectId, source.id))
         }
         attachments.cleanAfterRemoval()
-        val events = repo.events(source.id)
+        val events = repo.uiEvents(source.id)
         val retainedDurations = turnDurations.retain(source.id, events)
-        val patches = repo.patches(source.projectId)
+        val patches = repo.uiPatches(source.projectId)
         reviews.prune(source.projectId, patches)
         val cost = historyCost(task)
         val tasks = repo.tasks(source.projectId)
@@ -2009,11 +2018,24 @@ class WorkbenchModel(
   }
 
   fun importPhoneFile(key: String) {
+    val before = _ui.value
+    if (before.projectLoading || before.currentTaskRunning || before.currentTaskLaunching) {
+      notify("请等本轮结束再导入文件")
+      return
+    }
+    val project = before.project?.takeIf { before.effectiveWorkDirectory }
+    val scope = before.editScope
     operation {
-      val file = repo.importHomeFile(phone.library, DeviceRef.parse(key))
+      val ref = DeviceRef.parse(key)
+      val file = if (project == null) repo.importHomeFile(phone.library, ref)
+        else repo.importWorkspaceFile(phone.library, ref, project.id, scope)
       val state = _ui.value
-      if (state.homeDirectory && state.tab == 1) listWorkspaceDirectory(state.directoryPath)
-      notify("已导入主目录：$file")
+      if (project != null && state.project?.id == project.id && state.task?.id == before.task?.id && state.editScope == scope) {
+        if (state.tab == 1) listWorkspaceDirectory("")
+        refreshWorkspaceDescription(project, state.task?.takeUnless { state.freshConversation }?.id, scope)
+      }
+      val target = if (project == null) "主目录" else scope.workDir.ifBlank { project.name }
+      notify("已导入 $target · $file")
     }
   }
 
@@ -2395,7 +2417,58 @@ class WorkbenchModel(
   internal fun submitEstimated(preview: ContextBudget?) = submitMessage(preview, includeQuote = false)
   internal fun submitQuoted(preview: ContextBudget?) = submitMessage(preview, includeQuote = true)
 
+  private val _recallDialog = MutableStateFlow<RecallChoice?>(null)
+  internal val recallDialog = _recallDialog.asStateFlow()
+  private var checkingRecall = false
+
   private fun submitMessage(preview: ContextBudget?, includeQuote: Boolean) {
+    val s = _ui.value
+    if (checkingRecall || s.submitting || s.mainStopped) return
+    val ids = if ('-' in s.draft) recallIds(s.draft) else emptyList()
+    if (ids.isEmpty() || s.profileId.isBlank()) {
+      sendResolved(preview, includeQuote, null)
+      return
+    }
+    if (s.currentTaskLaunching || s.projectLoading || s.busy) return
+    val ticket = navigation
+    fun unchanged(): Boolean {
+      val now = _ui.value
+      return navigation == ticket && s.composerKey == now.composerKey && s.draft == now.draft &&
+        s.profileId == now.profileId && s.modelId == now.modelId && s.contextPolicy == now.contextPolicy &&
+        s.references == now.references && s.activeChatQuote == now.activeChatQuote &&
+        s.currentTaskRunning == now.currentTaskRunning && s.task?.id == now.task?.id
+    }
+    checkingRecall = true
+    viewModelScope.launch {
+      try {
+        val cfg = protectedConfig(s.profileId, s.modelId)
+        val limit = s.contextPolicy.requestLimit
+        val remaining = limit - (preview?.decisionTokens ?: ContextTokens.text(s.draft))
+        val source = repo.recallPreview(ids, s.draft, s.task?.id, cfg, minOf(limit / 4, remaining - 128))
+        if (!unchanged()) return@launch
+        val attach = if (source == null) null else {
+          val choice = RecallChoice(source, "${cfg.name} · ${cfg.model}")
+          _recallDialog.value = choice
+          when (choice.answer.await()) {
+            RecallAction.CANCEL -> return@launch
+            RecallAction.PLAIN -> null
+            RecallAction.ATTACH -> {
+              if (source.excerpt.isBlank()) return@launch
+              val exists = withContext(Dispatchers.IO) { repo.dao.taskPreview(source.id) != null }
+              if (!exists) { notify("来源会话已删除，草稿已保留"); return@launch }
+              source
+            }
+          }
+        }
+        if (!unchanged()) { notify("会话、模型或草稿已变化，请重新发送"); return@launch }
+        sendResolved(if (attach == null) preview else preview?.withRecall(attach.tokens), includeQuote, attach)
+      } catch (e: CancellationException) { throw e }
+      catch (e: Exception) { notify("会话引用准备失败，草稿已保留：" + (e.message ?: "请重试").take(120)) }
+      finally { _recallDialog.value = null; checkingRecall = false }
+    }
+  }
+
+  private fun sendResolved(preview: ContextBudget?, includeQuote: Boolean, recall: RecallPreview?) {
     val s = _ui.value
     val project = s.project ?: return
     if (s.submitting || s.mainStopped) return
@@ -2414,7 +2487,7 @@ class WorkbenchModel(
       _ui.update { it.copy(submittingIds = it.submittingIds + id) }
       viewModelScope.launch {
         try {
-          if (!deliver(draft, prompt, quote, preview)) notify("任务已结束，草稿已保留")
+          if (!deliver(draft, prompt, quote, preview, recall)) notify("任务已结束，草稿已保留")
         } catch (e: CancellationException) { throw e }
         catch (_: ApiRequestStopped) { notify("未发送，草稿已保留") }
         catch (e: Exception) { notify(e.message ?: "追加失败，草稿已保留") }
@@ -2602,7 +2675,7 @@ class WorkbenchModel(
               remove(persistentKey(project.id, null))
             }
           }
-          val initialEvents = repo.events(taskId)
+          val initialEvents = repo.uiEvents(taskId)
           val updatedTasks = repo.tasks(project.id)
           val updatedRecent = repo.recentTasks()
           val available = commandsAvailable()
@@ -2689,12 +2762,12 @@ class WorkbenchModel(
                 diagnostics.recordFailure(stage, error)
               },
             )
-          var turnPrompt = prompt
+          var turnPrompt = recall?.forModel(prompt) ?: prompt
           var turnRefs = refs
-          var turnBundle = bundle
+          var turnBundle = bundle.withConversationExcerpt(recall?.excerpt.orEmpty())
           var turnHistory = initial
           var turnId = sent.userEventId
-          var turnTextLength: Int? = sent.userTextLength
+          var turnTextLength: Int? = if (recall == null) sent.userTextLength else turnConfig.redact(turnPrompt).length
           var turnPending = pending.size
           var turnPatches = pending
           var turnPriorUsage = priorServerUsage
@@ -2729,7 +2802,10 @@ class WorkbenchModel(
                     turnConfig.withExtraSecrets(listOf(roundCompactConfig.key) + roundCompactConfig.protectedSecrets)
                   } else turnConfig
                 val owner = DraftKey(project.id,taskId)
-                run.deliver = deliver@{ draft, body, sentQuote, additionPreview ->
+                val roundSink = turnEvents.sink(
+                  taskId, project.id, roundSinkConfig, leaseId, onTerminalState = { lastRoundOutcome = it },
+                ) { durationOwner = it }
+                run.deliver = deliver@{ draft, body, sentQuote, additionPreview, additionRecall ->
                   if (stop.requested || run.activeAgent !== agent) return@deliver false
                   val copies = linkedMapOf<String,String>()
                   var committed = false
@@ -2745,7 +2821,8 @@ class WorkbenchModel(
                     }
                     check(copies.keys.toList()==draft.files.filter(ImageReference::media)){"附件准备不完整"}
                     drafts.flush()
-                    agent.steerPrepared(body,prepared) { id, messages ->
+                    val input = additionRecall?.forModel(body) ?: body
+                    agent.steerPrepared(input,prepared.withConversationExcerpt(additionRecall?.excerpt.orEmpty())) { id, messages ->
                       withContext(Dispatchers.Main.immediate + NonCancellable) {
                         roundStop.check()
                         check(drafts.load(owner)==draft){"草稿已更改，请重新发送"}
@@ -2764,6 +2841,12 @@ class WorkbenchModel(
                             u.copy(draft="",references=emptyList(),
                               liveContextBudgets = if (additionPreview == null) u.liveContextBudgets else u.liveContextBudgets + (owner.thread to additionPreview)) else u
                         }
+                        // Publish before the agent creates its next reply. A display refresh cannot undo a commit.
+                        try {
+                          withContext(Dispatchers.IO) { roundSink.refreshEvents() }
+                        } catch (error: Exception) {
+                          diagnostics.recordFailure("追加消息刷新", error)
+                        }
                       }
                     }
                   } finally {
@@ -2778,7 +2861,7 @@ class WorkbenchModel(
                   TargetMode.turnPrompt(s.targetGoal, s.goalPlan, turnPrompt, s.planMode) +
                     turnPatchState,
                   turnRefs,
-                  turnEvents.sink(taskId, project.id, roundSinkConfig, leaseId, onTerminalState = { lastRoundOutcome = it }) { durationOwner = it },
+                  roundSink,
                   turnHistory,
                   s.contextPolicy,
                   turnPending,
@@ -2871,7 +2954,7 @@ class WorkbenchModel(
             turnPriorUsage = prefs.getInt(contextUsageKey(taskId), -1).takeIf {
               it > 0 && !prefs.getBoolean(temporaryUsageKey(taskId), false)
             }
-            val queuedEvents = repo.events(taskId)
+            val queuedEvents = repo.uiEvents(taskId)
             _ui.update { ui ->
               val updated =
                 ui.withRunState(queuedInputOpenIds = ui.queuedInputOpenIds - taskId)
@@ -3002,7 +3085,7 @@ class WorkbenchModel(
   val before = _ui.value
   val visible = before.project?.id == run.projectId && before.task?.id == taskId
   val task = if (visible) repo.task(taskId) else null
-  val events = if (visible) repo.events(taskId, before.events) else null
+  val events = if (visible) repo.uiEvents(taskId, before.events) else null
   val cost =
    if (task != null && _ui.value.project?.id == run.projectId && _ui.value.task?.id == taskId) historyCost(task)
    else null

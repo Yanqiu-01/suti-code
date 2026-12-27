@@ -89,6 +89,7 @@ internal fun SubagentSidePanel(
   onStopSubagent: (String) -> Unit = {},
   onStopAllSubagents: () -> Unit = {},
   onDismiss: () -> Unit,
+  loadEventDetail: (suspend (Rows.Event) -> String)? = null,
 ) {
   BackHandler(enabled = visible, onBack = onDismiss)
   val scheme = MaterialTheme.colorScheme
@@ -221,6 +222,7 @@ internal fun SubagentSidePanel(
                   streams = streams,
                   onCopy = onCopy,
                   onStop = { onStopSubagent(event.id) },
+                  loadEventDetail = loadEventDetail,
                 )
               }
             }
@@ -240,6 +242,7 @@ private fun SubagentCard(
   streams: ReplyStreams?,
   onCopy: (String) -> Unit,
   onStop: () -> Unit,
+  loadEventDetail: (suspend (Rows.Event) -> String)? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val effectiveStatus =
@@ -363,14 +366,15 @@ private fun SubagentCard(
         )
       }
 
-      if (!expanded && liveText.isNotBlank()) {
+      if (!expanded && (liveText.isNotBlank() || (!event.detailLoaded && event.detailBytes > 0))) {
         Column(
           Modifier.fillMaxWidth()
             .clickable(role = Role.Button) { expanded = true }
             .padding(start = 30.dp, end = 12.dp, bottom = 6.dp),
         ) {
           Text(
-            liveText.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim(),
+            liveText.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+              .ifBlank { "报告已归档，展开按需加载全文" },
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
             maxLines = 2,
@@ -389,12 +393,27 @@ private fun SubagentCard(
       }
 
       if (expanded) {
+        val needsLazyDetail = stream == null && !event.detailLoaded && loadEventDetail != null
+        val loadedDetail by
+          produceState<String?>(if (needsLazyDetail) null else liveText, event.id, event.detailVersion, needsLazyDetail) {
+            val loader = loadEventDetail
+            value = if (needsLazyDetail && loader != null) loader(event) else liveText
+          }
+        val effectiveText = if (stream != null) liveText else loadedDetail.orEmpty()
+        val detailLoading = needsLazyDetail && loadedDetail == null
         HorizontalDivider(color = scheme.outlineVariant.copy(alpha = .35f), thickness = 0.5.dp)
         Column(
           Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          val body = liveText.ifBlank { if (isQueued) "等待空闲并发槽位…" else "正在执行…" }
+          val body =
+            effectiveText.ifBlank {
+              when {
+                detailLoading -> "正在加载报告…"
+                isQueued -> "等待空闲并发槽位…"
+                else -> "正在执行…"
+              }
+            }
           val chunks = remember(body) { messagePages(body) }
           ChatSelection {
             LazyColumn(
@@ -419,9 +438,9 @@ private fun SubagentCard(
             ) {
               Text("收起全文", style = MaterialTheme.typography.labelSmall)
             }
-            if (liveText.isNotBlank() && !isRunning && !isQueued) {
+            if (effectiveText.isNotBlank() && !isRunning && !isQueued) {
               TextButton(
-                onClick = { onCopy(liveText) },
+                onClick = { onCopy(effectiveText) },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 modifier = Modifier.height(28.dp),
               ) {

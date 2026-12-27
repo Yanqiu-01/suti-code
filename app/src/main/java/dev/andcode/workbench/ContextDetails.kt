@@ -31,14 +31,21 @@ import kotlinx.coroutines.withContext
  val c=MaterialTheme.colorScheme
  var selected by remember(task?.id){mutableIntStateOf(-1)}
  var details by remember(task?.id){mutableStateOf(false)}
- val parts by produceState<List<ContextPart>?>(null,task?.id,task?.history,s.projectSystem,s.contextOverhead){
-  value=withContext(Dispatchers.Default){
-   runCatching{contextParts(task?.history.orEmpty(),s.projectSystem,s.contextOverhead)}.getOrDefault(emptyList())
+ val system = s.projectSystem
+ val history = task?.history.orEmpty()
+ val overhead = s.contextOverhead
+ val parts by key(task?.id, history, system, overhead) {
+  produceState<List<ContextPart>?>(null) {
+   value = withContext(Dispatchers.Default) {
+    try { contextParts(history, system, overhead) }
+    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+    catch (_: Exception) { emptyList() }
+   }
   }
  }
  val data=parts.orEmpty()+listOfNotNull(s.pendingEstimate?.let{ContextPart("待发送",it.first,4)})
  val focus=data.firstOrNull{it.index==selected}
- val colors=listOf(c.primary,c.secondary,c.tertiary,if(c.surface.luminance()>.5f)Color(0xFF258679) else Color(0xFF7DD5C5),c.primary)
+ val colors=listOf(c.primary,c.secondary,c.tertiary,if(c.surface.luminance()>.5f)Color(0xFF258679) else Color(0xFF7DD5C5),if(c.surface.luminance()>.5f)Color(0xFF916000) else Color(0xFFFFCA73))
  DropdownMenu(expanded=true,onDismissRequest=onClose,modifier=Modifier.width(306.dp).testTag("context-details"),shape=RoundedCornerShape(22.dp),containerColor=c.surface,shadowElevation=7.dp){
   Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=4.dp)){
    Text("上下文",style=MaterialTheme.typography.titleMedium)
@@ -52,7 +59,9 @@ import kotlinx.coroutines.withContext
     }
    }
    Text(meter.source,style=MaterialTheme.typography.labelSmall,color=c.onSurfaceVariant)
-   val cells=remember(meter,data){contextGrid(data,meter)}
+   val cells=remember(meter,data,parts==null){
+    if(parts==null || data.none { it.tokens > 0 }) List(400){-1} else contextGrid(data,meter)
+   }
    val free=c.onSurface.copy(alpha=.10f)
    Canvas(Modifier.fillMaxWidth().height(112.dp).testTag("context-grid").semantics{contentDescription="上下文已用 ${tokensText(meter.used)}，总计 ${tokensText(meter.capacity)} tokens"}){
     val dx=size.width/25;val dy=size.height/16
@@ -86,7 +95,7 @@ import kotlinx.coroutines.withContext
     if(!policy.autoCompact)Metric("自动压缩","关闭")
     else if(!same)Metric("自动压缩","${tokensText(policy.triggerTokens)} · ${policy.thresholdPercent}%")
     Metric(if(same)"压缩与请求上限" else "请求上限","${tokensText(policy.requestLimit)} · 95%")
-    s.currentLastContextBudget?.sampleInputTokens?.let{Metric("校准样本",tokensText(it))}
+    s.contextAnchor()?.sampleInputTokens?.let{Metric("校准样本",tokensText(it))}
     val ranking=data.firstOrNull{it.index==3}?.ranking.orEmpty()
     if(ranking.isNotEmpty()){
      HorizontalDivider(Modifier.padding(vertical=6.dp),color=c.outlineVariant)
@@ -96,7 +105,9 @@ import kotlinx.coroutines.withContext
       Metric("$title × ${row.count}","${tokensText(row.tokens)} tokens")
      }
     }
-    Text("颜色按本地估算分配，发送前估算会单列待发送内容；视频按最多 6 帧预估。",style=MaterialTheme.typography.labelSmall,color=c.onSurfaceVariant,modifier=Modifier.padding(top=4.dp))
+    if(s.pendingEstimate != null && s.references.any { dev.andcode.core.ImageReference.video(it) }) {
+     Metric("视频估算", "每段最多 6 帧")
+    }
    }
    if(!s.compactionModel.isFollowCurrent || s.compactionModel.reasoningEffort.isNotBlank()){
     val label=if(s.compactionModel.isFollowCurrent) "跟随当前 · 思考 ${effortDisplayLabel(s.compactionModel.reasoningEffort)}" else s.roleTargetSummary(s.compactionModel,"跟随当前")

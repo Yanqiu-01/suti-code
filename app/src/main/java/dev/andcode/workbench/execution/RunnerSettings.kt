@@ -4,6 +4,13 @@ import android.app.Application
 import dev.andcode.core.*
 import dev.andcode.workbench.security.SecretVault
 
+internal fun resolvedAutoSaveArtifacts(stored: Boolean?): Boolean = stored ?: true
+
+internal fun autoSaveArtifactsAfterClear(hasStoredChoice: Boolean, enabled: Boolean): Boolean? =
+  if (hasStoredChoice) enabled else null
+
+private const val AUTO_SAVE_ARTIFACTS_KEY = "auto.save.artifacts"
+
 internal class RunnerSettings(private val app: Application) {
   private val prefs = app.getSharedPreferences("execution", 0)
   private val vault = SecretVault()
@@ -29,10 +36,10 @@ internal class RunnerSettings(private val app: Application) {
     }
 
   var autoSaveArtifacts: Boolean
-    get() = prefs.getBoolean("auto.save.artifacts", false)
-    set(value) {
-      prefs.edit().putBoolean("auto.save.artifacts", value).apply()
-    }
+    get() = resolvedAutoSaveArtifacts(
+      if (prefs.contains(AUTO_SAVE_ARTIFACTS_KEY)) prefs.getBoolean(AUTO_SAVE_ARTIFACTS_KEY, false) else null,
+    )
+    set(value) { prefs.edit().putBoolean(AUTO_SAVE_ARTIFACTS_KEY, value).apply() }
   fun config(): RunnerConfig {
     require(configured) { "请先连接运行端" }
     return RunnerConfig(url, vault.decrypt("runner.token", prefs.getString("token", "").orEmpty()))
@@ -64,7 +71,9 @@ internal class RunnerSettings(private val app: Application) {
   }
 
   fun clear() {
-    val keepAutoSave = autoSaveArtifacts
-    check(prefs.edit().clear().apply { if (keepAutoSave) putBoolean("auto.save.artifacts", true) }.commit())
+    val keepAutoSave = autoSaveArtifactsAfterClear(prefs.contains(AUTO_SAVE_ARTIFACTS_KEY), autoSaveArtifacts)
+    check(prefs.edit().clear().apply {
+      keepAutoSave?.let { putBoolean(AUTO_SAVE_ARTIFACTS_KEY, it) }
+    }.commit())
   }
 }

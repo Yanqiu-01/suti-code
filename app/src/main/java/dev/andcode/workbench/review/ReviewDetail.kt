@@ -36,16 +36,48 @@ internal fun ReviewDetail(
   reject: (String) -> Unit,
   undo: (String) -> Unit,
   retryRecovery: () -> Unit = {},
+  loadPatch: suspend (String) -> dev.andcode.workbench.data.Rows.Patch? = { null },
 ) {
   var selected by rememberSaveable(s.reviewPatchId, group.path) { mutableStateOf("") }
   var history by rememberSaveable(s.reviewPatchId, group.path) { mutableStateOf(false) }
   val single = group.patches.firstOrNull { it.id == selected }
   val aggregate = single == null && group.multiple
   val p = single ?: group.focus
-  val before = if (aggregate) group.before else p.before
-  val after = if (aggregate) group.after else p.after
+  val firstStub = group.firstPatch
+  val lastActiveStub = group.lastActivePatch
+  val needsBodyLoad =
+    if (aggregate) !firstStub.bodyLoaded || (lastActiveStub != null && !lastActiveStub.bodyLoaded)
+    else !p.bodyLoaded
+  // A revision may replace the text without changing the patch ID.
+  val loadedBodies = if (!needsBodyLoad) {
+    (if (aggregate) group.before else p.before) to (if (aggregate) group.after else p.after)
+  } else key(aggregate, p.id, firstStub.id, lastActiveStub?.id, firstStub.before, lastActiveStub?.after) {
+    produceState<Pair<String?, String>?>(null) {
+      value =
+        if (aggregate) {
+
+          val firstLoaded = if (firstStub.bodyLoaded) firstStub else loadPatch(firstStub.id) ?: firstStub
+          val lastLoaded =
+            when {
+              lastActiveStub == null -> null
+              lastActiveStub.id == firstStub.id -> firstLoaded
+              lastActiveStub.bodyLoaded -> lastActiveStub
+              else -> loadPatch(lastActiveStub.id) ?: lastActiveStub
+            }
+          val aggBefore = firstLoaded.before
+          val aggAfter = lastLoaded?.after ?: aggBefore.orEmpty()
+          aggBefore to aggAfter
+        } else {
+          val loaded = loadPatch(p.id) ?: p
+          loaded.before to loaded.after
+        }
+    }.value
+  }
+  val bodyLoading = loadedBodies == null
+  val before = loadedBodies?.first
+  val after = loadedBodies?.second.orEmpty()
   // Re-entering the same patch after a revision must not reuse the previous row anchors.
-  key(aggregate, p.id, before, after, p.status, p.taskId) {
+  key(aggregate, p.id, bodyLoading, before, after, p.status, p.taskId) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var confirmation by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf(false) }
@@ -62,8 +94,8 @@ internal fun ReviewDetail(
     val totalCount = allBatch.sumOf { it.items.size }
     val completedInPatch = (fileReview?.resolvedCount ?: 0) + (fileReview?.dismissedCount ?: 0)
     val diff by
-      produceState<NumberedDiff?>(null) {
-        value = withContext(Dispatchers.Default) { numberedDiff(before, after) }
+      produceState<NumberedDiff?>(null, bodyLoading, before, after) {
+        value = if (bodyLoading) null else withContext(Dispatchers.Default) { numberedDiff(before, after) }
       }
     val scroll = rememberLazyListState()
     val back: () -> Unit = {
@@ -147,17 +179,9 @@ internal fun ReviewDetail(
               }
               diff?.let { Text(it.stats(), style = MaterialTheme.typography.labelLarge) }
             }
-            if (!aggregate && p.error.isNotBlank())
-              Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                modifier = Modifier.fillMaxWidth().padding(12.dp),
-              ) {
-                Text(
-                  p.error,
-                  modifier = Modifier.padding(12.dp),
-                  style = MaterialTheme.typography.bodySmall,
-                )
-              }
+            if (!aggregate && p.error.isNotBlank()) {
+              CompactError(p.error, "变更审查错误", "review-error")
+            }
             if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (mode == 0 && pending)
               Text(
@@ -192,6 +216,8 @@ internal fun ReviewDetail(
                       )
                     }
                   }
+              } else if (bodyLoading) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
               } else
                 Box(
                   Modifier.fillMaxSize()

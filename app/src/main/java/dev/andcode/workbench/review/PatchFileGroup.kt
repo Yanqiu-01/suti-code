@@ -7,9 +7,12 @@ internal class PatchFileGroup(val path: String, val patches: List<Rows.Patch>) {
   val latest = patches.last()
   val pendingCount = patches.count { it.status == "PENDING" }
   private val active = patches.filterNot { it.status == "REJECTED" || it.status == "UNDONE" }
-  val focus = patches.lastOrNull { it.status == "PENDING" } ?: active.lastOrNull() ?: latest
-  val before = patches.first().before
-  val after = active.lastOrNull()?.after ?: before.orEmpty()
+  val firstPatch = patches.first()
+  val lastActivePatch = active.lastOrNull()
+  val focus = patches.lastOrNull { it.status == "PENDING" } ?: lastActivePatch ?: latest
+  val before = firstPatch.before
+  val after = lastActivePatch?.after ?: before.orEmpty()
+  val bodiesLoaded = firstPatch.bodyLoaded && (lastActivePatch?.bodyLoaded != false)
   val multiple = patches.size > 1
   val status = focus.status
 }

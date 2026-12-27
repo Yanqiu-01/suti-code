@@ -199,6 +199,28 @@ class RunnerTest(unittest.TestCase):
   (folder/'job.json').write_text(json.dumps(legacy))
   view=self.jobs.view(jid)
   self.assertEqual('ok',view['output']);self.assertNotIn('output_bytes',view);self.assertNotIn('output_truncated',view)
+ def test_gradle_build_noise_is_not_a_delivery(self):
+  root='nested/project/app/build/intermediates/packaged_res/debug'
+  files=[root+'/R.jar',root+'/classes.jar',root+'/assets.zip',root+'/icon.png',
+         'nested/core/build/libs/core.jar','nested/gradle/wrapper/gradle-wrapper.jar',
+         'dist/app-release.apk','dist/project.zip','preview.png']
+  command='; '.join(f'mkdir -p {Path(p).parent}; echo ok > {p}' for p in files)
+  data=self.data(command=command)
+  d=self.wait(self.start(data))
+  self.assertEqual('COMPLETED',d['state'])
+  self.assertEqual(files[-3:],[a['path'] for a in d['artifacts']])
+  data=self.data(command=command)
+  data['save_outputs']=[files[0],files[3]]
+  d=self.wait(self.start(data))
+  self.assertEqual('COMPLETED',d['state'])
+  self.assertEqual([files[0],files[3],'preview.png'],[a['path'] for a in d['artifacts']])
+ def test_resource_images_require_explicit_selection(self):
+  res='nested/app/src/main/res/drawable-nodpi'
+  data=self.data(command=f'mkdir -p {res}; echo a > {res}/icon.png; echo b > {res}/pick.png; echo c > preview.png')
+  data['save_outputs']=[res+'/pick.png']
+  d=self.wait(self.start(data))
+  self.assertEqual('COMPLETED',d['state'])
+  self.assertEqual([res+'/pick.png','preview.png'],[a['path'] for a in d['artifacts']])
  def test_save_outputs_keystore_and_existing_artifact_dedup(self):
   data=self.data(
    files={'existing.zip':'old','debug.keystore':'ks-bytes'},

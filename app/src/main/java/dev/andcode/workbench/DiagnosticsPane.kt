@@ -24,15 +24,15 @@ import kotlinx.coroutines.*
   status=try{val snapshot=diagnostics.report();withContext(Dispatchers.IO){context.contentResolver.openOutputStream(uri,"w")?.bufferedWriter()?.use{it.write(snapshot)}?:error("无法写入所选位置")};"诊断已导出"}catch(e:CancellationException){throw e}catch(_:Exception){"导出失败，请重新选择位置"}
  }}
  BackHandler(onBack=close)
- Column(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-  Row{TextButton(onClick=close){Text("返回")};Text("运行诊断 / 刷新率",style=MaterialTheme.typography.titleLarge)}
-  Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+ Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.spacedBy(10.dp)){
+  PageHeading("运行诊断",close,"settings-back")
+  Row(Modifier.padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
    OutlinedButton(onClick={reload()},modifier=Modifier.testTag("reload-diagnostics")){Text("刷新")}
    Button(onClick={export.launch("AndCode-diagnostics.txt")},modifier=Modifier.testTag("export-diagnostics")){Text("导出诊断")}
    TextButton(onClick={scope.launch{try{diagnostics.clear();report=diagnostics.report();status="本地记录已清除"}catch(_:Exception){status="清除失败"}}}){Text("清除本地")}
   }
-  if(status.isNotBlank())Text(status,style=MaterialTheme.typography.bodySmall)
-  DiagnosticReportText(report,Modifier.weight(1f).fillMaxWidth())
+  if(status.isNotBlank())Text(status,Modifier.padding(horizontal=16.dp),style=MaterialTheme.typography.bodySmall)
+  DiagnosticReportText(report,Modifier.weight(1f).fillMaxWidth().padding(horizontal=16.dp))
  }
 }
 

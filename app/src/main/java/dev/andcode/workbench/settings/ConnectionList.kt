@@ -44,8 +44,8 @@ internal fun ConnectionList(
   }
   var menu by remember { mutableStateOf<String?>(null) }
   var expanded by remember(query, s.runningId, s.runningIds) { mutableStateOf<String?>(null) }
-  val current = s.profiles.firstOrNull { it.id == s.profileId }
   val currentRoute = s.currentRouteGroup
+
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
     if (currentRoute != null) {
       val activeNodes = currentRoute.enabledTargets.count { t -> s.profiles.any { it.id == t.profileId } }
@@ -77,36 +77,8 @@ internal fun ConnectionList(
           }
         }
       }
-    } else current?.let { p ->
-      Surface(
-        color = c.primaryContainer.copy(alpha = .5f),
-        shape = InkLayout.row,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).testTag("connection-current"),
-      ) {
-        Row(
-          Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Glyph("connect", Modifier.size(20.dp))
-          Column(Modifier.weight(1f)) {
-            Text(
-              "当前 · ${p.name}",
-              style = MaterialTheme.typography.labelLarge,
-              color = c.primary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              s.modelId.ifBlank { p.model },
-              style = MaterialTheme.typography.bodySmall,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-      }
     }
+
     InkSearch(query, "搜索名称、地址或模型", Modifier.testTag("connection-query")) { next ->
       if (next != query) state.requestScrollToItem(0)
       change(next)
@@ -127,38 +99,38 @@ internal fun ConnectionList(
       TextButton(onClick = importAll, modifier = Modifier.testTag("connection-import")) {
         Text("导入")
       }
-      if (openSettings != null) {
-        var options by remember { mutableStateOf(false) }
-        Box {
-          IconButton(
-            onClick = { options = true },
-            modifier = Modifier.testTag("connection-options").semantics { contentDescription = "模型设置" },
-          ) { Glyph("more", Modifier.size(19.dp)) }
-          DropdownMenu(expanded = options, onDismissRequest = { options = false }) {
-            for ((label, tag) in listOf(
-              "路由组" to "connection-open-routes",
-              "子组模型" to "settings-subagent-model",
-              "压缩模型" to "settings-compaction-model",
-              "请求标识（UA）" to "settings-ua",
-            )) {
-              DropdownMenuItem(
-                text = { Text(label) },
-                modifier = Modifier.testTag(tag),
-                onClick = { options = false; openSettings(label) },
-              )
-            }
-          }
-        }
-      }
+       
     }
-    if (rows.isEmpty()) EmptyState(if (query.isEmpty()) "暂无模型连接" else "没有匹配的连接")
     LazyColumn(
+
       state = state,
       modifier = Modifier.weight(1f).testTag("connection-list"),
       verticalArrangement = Arrangement.spacedBy(6.dp),
       contentPadding = PaddingValues(bottom = 16.dp),
     ) {
+      if (openSettings != null) item {
+        InkGroup {
+          val links = listOf(
+            "routes" to SettingsPage.ROUTES, "subagent" to SettingsPage.SUBAGENT,
+            "compaction" to SettingsPage.COMPACTION, "ua" to SettingsPage.UA,
+          )
+          links.chunked(2).forEachIndexed { index, pair ->
+            if (index > 0) HorizontalDivider(color = c.outlineVariant.copy(alpha = .42f))
+            Row(Modifier.fillMaxWidth()) {
+              for ((tag, page) in pair) {
+                TextButton(
+                  onClick = { openSettings(page.title) },
+                  modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("connection-open-$tag"),
+                  contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                ) { Text(page.title, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+              }
+            }
+          }
+        }
+      }
+      if (rows.isEmpty()) item { EmptyState(if (query.isEmpty()) "暂无模型连接" else "没有匹配的连接") }
       rows.forEachIndexed { index, (p, models) ->
+
         val active = p.id == s.profileId
         val opened = expanded == p.id && models.size > 1
         fun select(id: String) {

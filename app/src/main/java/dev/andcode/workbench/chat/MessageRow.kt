@@ -2,6 +2,7 @@ package dev.andcode.workbench
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -107,11 +108,30 @@ internal fun MessageRow(
     ) {
       val showHead = replyMount !is ReplyMount.End &&
         (replyMount !is ReplyMount.Section || replyMount.index == 0)
+      if (showHead) {
+        Row(
+          Modifier.fillMaxWidth().padding(top = if (afterActivity) 2.dp else 4.dp, bottom = 2.dp)
+            .testTag("reply-heading-${event.id}"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          Box(
+            Modifier.size(if (afterActivity) 7.dp else 5.dp)
+              .background(if (afterActivity) scheme.primary else scheme.outlineVariant, CircleShape)
+          )
+          Text(
+            if (afterActivity) "最终回复" else "回复",
+            style = if (afterActivity) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall,
+            fontWeight = if (afterActivity) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (afterActivity) scheme.primary else scheme.onSurfaceVariant,
+          )
+        }
+      }
       if (showHead && afterActivity) {
         HorizontalDivider(
-          modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
-          thickness = 0.6.dp,
-          color = scheme.outlineVariant.copy(alpha = 0.55f),
+          modifier = Modifier.padding(bottom = 5.dp),
+          thickness = 1.dp,
+          color = scheme.primary.copy(alpha = 0.30f),
         )
       }
       if (showHead && event.status in setOf("FAILED", "CANCELLED", "INTERRUPTED")) {

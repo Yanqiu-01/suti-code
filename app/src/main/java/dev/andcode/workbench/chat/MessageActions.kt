@@ -44,12 +44,12 @@ private fun MessageActionButton(
   IconButton(
     onClick = onClick,
     enabled = enabled,
-    modifier = Modifier.size(width = 34.dp, height = 34.dp).testTag("message-action-$action-$eventId"),
+    modifier = Modifier.size(width = 40.dp, height = 48.dp).testTag("message-action-$action-$eventId"),
   ) {
     MessageInkImage(
       kind = "message_$action",
       description = label,
-      modifier = Modifier.size(18.dp).testTag("message-action-glyph-$action-$eventId"),
+      modifier = Modifier.size(22.dp).testTag("message-action-glyph-$action-$eventId"),
       alpha = if (enabled) .72f else .28f,
     )
   }

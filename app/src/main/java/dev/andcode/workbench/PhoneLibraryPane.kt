@@ -40,15 +40,21 @@ private sealed interface Load<out T>{data object Waiting:Load<Nothing>;data clas
  }else legacy.launch(Manifest.permission.READ_EXTERNAL_STORAGE)}
  val tabs=remember(granted,epoch){if(granted)runCatching{storage.volumes().map{VolumeTab(it.id,it.label)}}.getOrDefault(emptyList()) else emptyList()}
  PhoneBrowser(granted,permissionNote,tabs,epoch,ask,{v,p,q,n->storage.library.list(v,p,q,n)},{r,line,col->storage.library.page(r,line,120,col,12000)},s.references,
-  if(staging)null else s.project?.takeUnless{s.browseOnly}?.let{p->PhoneStorage.sourcePrefix(p.originUri)},s.files,
-  reference,actions.useCopy,actions.importFile,!s.busy&&!s.projectLoading,close,staging,actions.importProject,readPicture={ref->
+  if(staging || s.editScope.workDir.isNotBlank())null else s.project?.takeUnless{s.browseOnly}?.let{p->PhoneStorage.sourcePrefix(p.originUri)},s.files,
+  reference,actions.useCopy,actions.importFile,!s.busy&&!s.projectLoading,close,staging,actions.importProject,
+  importTarget=when {
+   s.project == null || !s.effectiveWorkDirectory -> if(staging) null else "主目录"
+   s.editScope.workDir.isNotBlank() -> s.editScope.workDir
+   s.homeDirectory -> "主目录"
+   else -> s.project.name
+  }, importEnabled=!s.currentTaskRunning&&!s.currentTaskLaunching,readPicture={ref->
    PhotoAttachments(storage.appContext).fromDevice(storage.library,ref){if(ImageReference.video(ref.path))VideoFrames.cover(it).bitmap else PhotoAttachments.decode(it)}
   })
 }
 
 @Composable internal fun PhoneBrowser(granted:Boolean,note:String,volumes:List<VolumeTab>,epoch:Int,authorize:()->Unit,
  list:suspend(String,String,String,Int)->DeviceListing,read:suspend(DeviceRef,Int,Int)->FilePage,selected:List<String>,copyPrefix:String?,copyFiles:List<String>,
- attach:(String)->Unit,openCopy:(String)->Unit,importFile:(String)->Unit,canChoose:Boolean,close:()->Unit,staging:Boolean=false,importProject:()->Unit={},readPicture:(suspend (DeviceRef)->android.graphics.Bitmap)?=null){
+ attach:(String)->Unit,openCopy:(String)->Unit,importFile:(String)->Unit,canChoose:Boolean,close:()->Unit,staging:Boolean=false,importProject:()->Unit={},importTarget:String?=if(staging)null else "主目录",importEnabled:Boolean=true,readPicture:(suspend (DeviceRef)->android.graphics.Bitmap)?=null){
  var vol by rememberSaveable{mutableStateOf("primary")};var dir by rememberSaveable{mutableStateOf("")};var q by rememberSaveable{mutableStateOf("")}
  var preview by rememberSaveable{mutableStateOf<String?>(null)};var limit by rememberSaveable(vol,dir,q){mutableIntStateOf(150)}
  val labels=volumes.map{it.id};LaunchedEffect(labels){if(labels.isNotEmpty()&&vol !in labels){vol=labels.first();dir="";q="";preview=null}}
@@ -84,9 +90,16 @@ private sealed interface Load<out T>{data object Waiting:Load<Nothing>;data clas
    }
    val page=(state as? Load.Ready)?.value;if(!picture)Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("第 $line 行起",Modifier.weight(1f),style=MaterialTheme.typography.labelSmall);TextButton(onClick={line=1;col=1},enabled=line!=1||col!=1){Text("首页")};TextButton(onClick={page?.let{line=it.nextLine;col=it.nextColumn}},enabled=page?.hasMore==true){Text("下一页")}}
    val relative=copyPrefix?.takeIf{key.startsWith(it)}?.let(key::removePrefix)?.takeIf{it in copyFiles}
+   if(relative==null && importTarget!=null) {
+    Text("导入到：$importTarget",style=MaterialTheme.typography.labelSmall,maxLines=2,overflow=TextOverflow.Ellipsis,color=c.onSurfaceVariant)
+    Text("导入会复制原文件，供后续构建使用；引用只读。",style=MaterialTheme.typography.labelSmall,color=c.onSurfaceVariant)
+   }
    Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-    if(!staging)OutlinedButton(onClick={if(relative!=null)openCopy(relative) else importFile(key)},enabled=canChoose,modifier=Modifier.weight(1f)){Text(if(relative!=null)"打开工作副本" else "导入主目录")}
-    Button(onClick={attach(key)},enabled=(picture || page!=null),modifier=Modifier.weight(1f).testTag("phone-attach")){Text(if(staging&&key in selected)"取消引用" else if(staging)"选为引用" else "引用到会话")}
+    if(relative!=null || importTarget!=null) OutlinedButton(
+     onClick={if(relative!=null)openCopy(relative) else importFile(key)},
+     enabled=canChoose && (relative!=null || importEnabled),modifier=Modifier.weight(1f).testTag("phone-import")
+    ){Text(when { relative!=null -> "打开工作副本"; importTarget=="主目录" -> "导入主目录"; else -> "导入工作目录" })}
+    Button(onClick={attach(key);if(staging)preview=null},enabled=(picture || page!=null),modifier=Modifier.weight(1f).testTag("phone-attach")){Text(if(staging&&key in selected)"取消引用" else if(staging)"选为引用" else "引用到会话")}
    }
   }else{
    if(volumes.size>1)LazyRow(horizontalArrangement=Arrangement.spacedBy(6.dp)){items(volumes,key={it.id}){v->FilterChip(selected=vol==v.id,onClick={vol=v.id;go("")},label={Text(v.label)})}}

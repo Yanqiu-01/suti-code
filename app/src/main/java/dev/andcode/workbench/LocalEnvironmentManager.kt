@@ -54,17 +54,17 @@ internal class LocalEnvironmentManager(private val app:Application) {
  val unavailableReason get()=state.value.let { current -> when {
   !current.supported -> "本机仅支持 ARM64，请使用外部运行端"
   current.busy -> "请等待编程环境操作完成"
-  else -> "请在「编程环境」中点「准备编程环境」"
+  else -> "请在「运行环境」中选择「安装运行环境」"
  } }
  private fun initialState():LocalEnvironmentState {
   val supported="arm64-v8a" in Build.SUPPORTED_ABIS && File(native,"libandcode_proot.so").isFile
   val installed=ready.isFile && runCatching{ready.readText()==LocalEnvironmentSpec.VERSION}.getOrDefault(false)
-  return LocalEnvironmentState(supported,installed,installed&&androidReady.isFile,phase=if(installed)"手机编程环境已就绪" else if(supported)"首次使用请准备编程环境" else "本机运行环境目前支持 ARM64 手机",goReady=installed&&goReady.isFile)
+  return LocalEnvironmentState(supported,installed,installed&&androidReady.isFile,phase=if(installed)"本机运行环境已就绪" else if(supported)"首次使用请安装运行环境" else "本机运行仅支持 ARM64 手机",goReady=installed&&goReady.isFile)
  }
  fun cancelSetup(){installation?.cancel()}
  fun install(includeAndroid:Boolean,acceptedSdkLicense:Boolean=false,includeGo:Boolean=false){
   check(!appRuntime.status.value.active && installation?.isActive!=true){"请先停止当前任务"}
-  check(state.value.supported){"本机运行环境目前支持 ARM64 手机"}
+  check(state.value.supported){"本机运行仅支持 ARM64 手机"}
   require(!includeAndroid || acceptedSdkLicense){"请先阅读并同意 Android SDK 许可"}
   installation=appRuntime.scope.launch {
    _state.update{it.copy(busy=true,error="",log="",downloaded=0,total=0,phase="启动安装")}
@@ -101,19 +101,19 @@ internal class LocalEnvironmentManager(private val app:Application) {
   val stage=File(home,"installing");val archive=File(home,"ubuntu-base.tar.gz")
   RootfsArchive.removeTree(stage);stage.mkdirs()
   try {
-   phase("下载手机编程环境")
+   phase("下载本机运行环境")
    var last=0L
-   RuntimeDownloader().fetch(LocalEnvironmentSpec.IMAGE,archive){n,total->val now=System.currentTimeMillis();if(now-last>=300 || n==total){last=now;_state.update{it.copy(downloaded=n,total=total)};appRuntime.phase(activeLeaseId.ifBlank{null},"下载编程环境 ${n/1024/1024} MiB")}}
+   RuntimeDownloader().fetch(LocalEnvironmentSpec.IMAGE,archive){n,total->val now=System.currentTimeMillis();if(now-last>=300 || n==total){last=now;_state.update{it.copy(downloaded=n,total=total)};appRuntime.phase(activeLeaseId.ifBlank{null},"下载运行环境 ${n/1024/1024} MiB")}}
    phase("校验通过，正在解压环境")
    archive.inputStream().use{input->RootfsArchive.extract(input,stage){n,_->if(n%200==0)phase("正在解压环境 · $n 个文件")}}
    syncResolvConf(stage)
    copyAssets()
    phase("安装轻量 Shell、Python3 与基础文件工具")
    val output=runGuest(stage,listOf("/bin/bash","/andcode/bootstrap.sh"))
-   check("ANDCODE_BASE_READY" in output){"编程环境未完成自检"}
+   check("ANDCODE_BASE_READY" in output){"基础环境安装未通过检查"}
    File(stage,".andcode-ready").writeText(LocalEnvironmentSpec.VERSION)
    check(!root.exists()){"发现不完整旧环境，请在设置中重置环境后重试"}
-   check(stage.renameTo(root)){"无法保存编程环境"}
+   check(stage.renameTo(root)){"无法保存本机运行环境"}
    _state.update{it.copy(installed=true)}
   }finally{archive.delete();if(stage.exists())RootfsArchive.removeTree(stage)}
  }
@@ -191,7 +191,7 @@ internal class LocalEnvironmentManager(private val app:Application) {
   installation=appRuntime.scope.launch {
    _state.update{it.copy(busy=true,error="",log="",phase="正在自检")}
    var lease=""
-   try{lease=requireNotNull(appRuntime.beginLease(isEnvironment=true)){"任务服务启动失败"};activeLeaseId=lease;withTimeout(90_000){withContext(Dispatchers.IO){check(initialState().installed){"请先准备编程环境"};verifyNative();copyAssets();val output=runGuest(root,listOf("/bin/bash","-c","set -e; /bin/sh -c 'printf Shell_OK'; python3 --version; git --version; for tool in go node javac; do if command -v \"${'$'}tool\" >/dev/null; then \"${'$'}tool\" -version 2>/dev/null || \"${'$'}tool\" version 2>/dev/null || \"${'$'}tool\" --version; fi; done; printf ANDCODE_CHECK_OK"));check("ANDCODE_CHECK_OK" in output)}};_state.update{it.copy(phase="环境自检通过")}}
+   try{lease=requireNotNull(appRuntime.beginLease(isEnvironment=true)){"任务服务启动失败"};activeLeaseId=lease;withTimeout(90_000){withContext(Dispatchers.IO){check(initialState().installed){"请先安装本机运行环境"};verifyNative();copyAssets();val output=runGuest(root,listOf("/bin/bash","-c","set -e; /bin/sh -c 'printf Shell_OK'; python3 --version; git --version; for tool in go node javac; do if command -v \"${'$'}tool\" >/dev/null; then \"${'$'}tool\" -version 2>/dev/null || \"${'$'}tool\" version 2>/dev/null || \"${'$'}tool\" --version; fi; done; printf ANDCODE_CHECK_OK"));check("ANDCODE_CHECK_OK" in output)}};_state.update{it.copy(phase="环境自检通过")}}
    catch(e:CancellationException){_state.update{it.copy(phase="自检已停止")};throw e}
    catch(e:Exception){_state.update{it.copy(phase="自检失败",error=e.message?:"自检失败")}}
    finally{withContext(NonCancellable){if(lease.isNotBlank())appRuntime.finishLease(lease);activeLeaseId="";_state.update{it.copy(busy=false)}}}
@@ -242,16 +242,17 @@ internal class LocalEnvironmentManager(private val app:Application) {
   check(!appRuntime.status.value.active && !state.value.busy){"请先停止当前任务"}
   runnerLock.withLock{RootfsArchive.removeTree(home);RootfsArchive.removeTree(temp);_state.value=initialState()}
  }
- fun artifactFile(id:String,path:String)=registeredFiles(id,path).singleOrNull()
+ fun artifactFile(id:String,path:String,expectedSha:String?=null)=registeredFiles(id,path,expectedSha).singleOrNull()
  fun artifactFiles(id:String)=registeredFiles(id,null)
- private fun registeredFiles(id:String,wanted:String?):List<File>{
+ private fun registeredFiles(id:String,wanted:String?,expectedSha:String?=null):List<File>{
   if(!id.matches(Regex("[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}")))return emptyList()
   val folder=File(data,"state/jobs/$id");val meta=File(folder,"job.json")
   if(!Files.isRegularFile(meta.toPath(),LinkOption.NOFOLLOW_LINKS) || meta.length()>512*1024)return emptyList()
   return runCatching{val result=Json.parseToJsonElement(meta.readText()).jsonObject
    result.array("artifacts").mapNotNull{a->
     val path=a.jsonObject.text("path")
-    if(wanted!=null && wanted!=path)null else safeArtifact(folder,path,a.jsonObject.text("sha256"))
+    val sha=a.jsonObject.text("sha256")
+    if((wanted!=null && wanted!=path) || (expectedSha!=null && expectedSha!=sha))null else safeArtifact(folder,path,sha)
    }
   }.getOrDefault(emptyList())
  }

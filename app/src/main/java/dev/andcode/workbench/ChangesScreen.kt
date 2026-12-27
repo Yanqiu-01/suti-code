@@ -31,6 +31,7 @@ fun ChangesScreen(s: WorkbenchUi, model: WorkbenchModel) {
     model::rejectPatch,
     model::undoPatch,
     model::retryPatchRecovery,
+    model::loadPatchBody,
   )
 }
 
@@ -45,6 +46,7 @@ internal fun ChangesView(
   reject: (String) -> Unit,
   undo: (String) -> Unit,
   retryRecovery: () -> Unit = {},
+  loadPatch: suspend (String) -> dev.andcode.workbench.data.Rows.Patch? = { null },
 ) {
   var pendingOnly by rememberSaveable { mutableStateOf(false) }
   val all = remember(s.patches) { patchFileGroups(s.patches) }
@@ -96,7 +98,7 @@ internal fun ChangesView(
     }
   }
   val group = all.firstOrNull { it.patches.any { p -> p.id == s.reviewPatchId } } ?: return
-  ReviewDetail(group, s, book, close, prepare, applyPatch, reject, undo, retryRecovery)
+  ReviewDetail(group, s, book, close, prepare, applyPatch, reject, undo, retryRecovery, loadPatch)
 }
 
 @Composable
@@ -104,8 +106,10 @@ private fun FileChangeRow(group: PatchFileGroup, book: ReviewNotes, open: () -> 
   val p = group.focus
   val c = MaterialTheme.colorScheme
   val stats by
-    produceState("", group.before, group.after) {
-      value = withContext(Dispatchers.Default) { numberedDiff(group.before, group.after).stats() }
+    produceState("", group.bodiesLoaded, group.before, group.after) {
+      value =
+        if (!group.bodiesLoaded) ""
+        else withContext(Dispatchers.Default) { numberedDiff(group.before, group.after).stats() }
     }
   val notes = group.patches.sumOf { book.get(it)?.notes?.size ?: 0 }
   Row(

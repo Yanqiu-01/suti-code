@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.scrollBy
 import kotlinx.coroutines.flow.collect
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -14,6 +16,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -65,6 +70,8 @@ internal data class ThreadActions(
   val estimate: @Composable (String) -> Pair<Int,String>? = { null },
   val submitEstimated: ((dev.andcode.core.ContextBudget?) -> Unit)? = null,
   val dropChatImage: ((ChatMedia, java.io.File) -> Unit)? = null,
+  val loadEventDetail: (suspend (dev.andcode.workbench.data.Rows.Event) -> String)? = null,
+  val saveFiles: FileSaveActions? = null,
 )
 
 @Composable
@@ -90,7 +97,7 @@ internal fun TaskScreen(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Text("手机与网络", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            Text("手机工具", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             TextButton(
               onClick = { phoneDialog = false },
               modifier = Modifier.testTag("phone-done"),
@@ -113,6 +120,7 @@ internal fun TaskScreen(
       ReviewDetail(
         PatchFileGroup(patch.path, listOf(patch)), s, model.reviews, model::closeReview,
         model::prepareReview, model::applyPatch, model::rejectPatch, model::undoPatch,
+        loadPatch = model::loadPatchBody,
       )
     }
   }
@@ -161,6 +169,8 @@ internal fun TaskScreen(
       dropChatImage = { item, file ->
         s.composerKey?.let { key -> model.applyChatImage(key, item, file, false) }
       },
+      loadEventDetail = model::loadEventDetail,
+      saveFiles = rememberFileSaveActions(model),
     )
   val workspace: (() -> dev.andcode.core.Workspace)? =
     remember(s.project?.id, s.task?.id, s.effectiveWorkDirectory, s.editScope) {
@@ -246,6 +256,56 @@ internal fun ReplyDestinations(
 }
 
 @Composable
+internal fun CompactError(message: String, title: String, tag: String) {
+  var truncated by remember(tag, message) { mutableStateOf(false) }
+  var expanded by rememberSaveable(tag, message) { mutableStateOf(false) }
+  val colors = MaterialTheme.colorScheme
+  Surface(
+    color = colors.errorContainer.copy(alpha = .78f),
+    shape = InkLayout.row,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+  ) {
+    Row(Modifier.padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+      Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+        ChatSelection {
+          Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onErrorContainer,
+            maxLines = 3,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            onTextLayout = { truncated = it.hasVisualOverflow },
+          )
+        }
+      }
+      if (truncated) TextButton(onClick = { expanded = true }) { Text("查看详情") }
+    }
+  }
+  if (expanded) AlertDialog(
+    onDismissRequest = { expanded = false },
+    title = { Text(title) },
+    text = {
+      SelectionContainer {
+        Text(
+          message,
+          Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()).testTag("$tag-details"),
+          style = MaterialTheme.typography.bodySmall,
+        )
+      }
+    },
+    confirmButton = { TextButton(onClick = { expanded = false }) { Text("关闭") } },
+  )
+}
+
+private data class TranscriptEdge(
+  val atLatest: Boolean,
+  val scrolling: Boolean,
+  val rowCount: Int,
+  val viewport: androidx.compose.ui.unit.IntSize,
+  val latestSize: Int?,
+)
+
+@Composable
 internal fun ThreadView(
   s: WorkbenchUi,
   actions: ThreadActions,
@@ -267,7 +327,6 @@ internal fun ThreadView(
   var contextDetails by rememberSaveable(s.project?.id, task?.id) { mutableStateOf(false) }
   var rewind by rememberSaveable(s.project?.id, task?.id) { mutableStateOf(false) }
   var rewindEvent by rememberSaveable(s.project?.id, task?.id) { mutableStateOf<String?>(null) }
-  var rewindPrompt by rememberSaveable(s.project?.id, task?.id) { mutableStateOf("") }
   var quotedText by remember(s.composerKey) { mutableStateOf("") }
   var localQuoteFeedback by remember(s.composerKey, quotedText) { mutableStateOf("") }
   var indexDialog by rememberSaveable(s.project?.id, task?.id) { mutableStateOf(false) }
@@ -316,7 +375,6 @@ internal fun ThreadView(
   rewindEvent?.let { id ->
     val impact = remember(s.events, s.patches, id) { rewindCheckpointImpact(s, id) }
     RewindConfirmation(
-      rewindPrompt,
       !here && !s.currentTaskLaunching && !s.busy && !s.projectLoading,
       impact,
       { rewindEvent = null },
@@ -403,31 +461,28 @@ internal fun ThreadView(
     }
   val jumpScope = rememberCoroutineScope()
   var jumpJob by remember(task?.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-  // Expanding/collapsing an ActivityRow or pinned progress card changes item or viewport height.
-  // In reverseLayout=true, toggling a tall item near the latest edge (e.g. expanding an ActivityRow
-  // at index 0, scrolling up to its header to collapse it, or expanding/collapsing the pinned plan)
-  // can leave firstVisibleItemIndex > 0 or firstVisibleItemScrollOffset > 0 and jump backwards to
-  // older messages. Keep the latest edge pinned when collapsing/toggling near the live edge.
-  var keepAtLatestJob by remember(task?.id) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-  fun pinLatestEdge(force: Boolean = false) {
-    val nearLatestEdge =
-      force || (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset <= 120)
-    if (!nearLatestEdge) return
-    keepAtLatestJob?.cancel()
-    keepAtLatestJob =
-      jumpScope.launch {
-        repeat(16) {
-          kotlinx.coroutines.delay(16)
-          if (list.isScrollInProgress) return@launch
-          if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) {
-            list.scrollToItem(0, 0)
-          }
-        }
+  fun atLatest() = list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0
+  var following by rememberSaveable(s.project?.id, task?.id) { mutableStateOf(atLatest()) }
+  val readerScroll = remember(list) {
+    object : NestedScrollConnection {
+      override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (source == NestedScrollSource.UserInput && consumed.y != 0f) following = atLatest()
+        return Offset.Zero
       }
+    }
+  }
+  fun pinLatestEdge() {
+    if (following && !list.isScrollInProgress) list.requestScrollToItem(0)
   }
   fun safeJumpTo(targetIndex: Int) {
     val targetKey = chatLayout.rows.getOrNull(targetIndex)?.key ?: return
     jumpJob?.cancel()
+    if (targetIndex == 0) {
+      following = true
+      list.requestScrollToItem(0)
+      return
+    }
+    following = false
     jumpJob =
       jumpScope.launch {
         val row = currentLayout.indexOf(targetKey)
@@ -523,7 +578,7 @@ internal fun ThreadView(
               live = here && task?.state == "RUNNING" && !s.planMode,
               state = task?.state.orEmpty(),
               detailHeight = (maxHeight - 285.dp).coerceIn(52.dp, 200.dp),
-              onExpandedChange = { pinLatestEdge(force = false) },
+              onExpandedChange = { pinLatestEdge() },
             )
           }
         }
@@ -533,20 +588,7 @@ internal fun ThreadView(
           task.error.isNotBlank() &&
           s.events.none { it.kind == "assistant" && it.status == "FAILED" && it.detail.contains(task.error) }
       )
-        Surface(
-          color = scheme.errorContainer.copy(alpha = .78f),
-          shape = InkLayout.row,
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        ) {
-          ChatSelection {
-            Text(
-              task.error,
-              style = MaterialTheme.typography.bodySmall,
-              color = scheme.onErrorContainer,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-          }
-        }
+        CompactError(task.error, "运行错误", "task-error")
       Box(Modifier.weight(1f).fillMaxWidth()) {
         if (s.projectLoading && items.isEmpty())
           CircularProgressIndicator(
@@ -623,10 +665,7 @@ internal fun ThreadView(
               return MessageActions(
                 rewindEnabled = branch,
                 editEnabled = idle && text.isNotEmpty(),
-                rewind = {
-                  rewindPrompt = prompts[owner].orEmpty()
-                  rewindEvent = owner
-                },
+                rewind = { rewindEvent = owner },
                 fork = { actions.forkFrom(event.id) },
                 copy = { actions.copyMessage(currentText()) },
                 edit = {
@@ -651,7 +690,7 @@ internal fun ThreadView(
             // when scrolling back.
             TranscriptGallery(items) {
             LazyColumn(
-              Modifier.fillMaxSize().testTag("chat-transcript"),
+              Modifier.fillMaxSize().nestedScroll(readerScroll).testTag("chat-transcript"),
               reverseLayout = true,
               state = list,
               contentPadding =
@@ -661,7 +700,7 @@ internal fun ThreadView(
                   top = 12.dp,
                   bottom = 12.dp,
                 ),
-              verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
+              verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom),
             ) {
               items(chatLayout.rows, key = { it.key }) { row ->
                 val part = row.item
@@ -696,17 +735,10 @@ internal fun ThreadView(
                       priorTokens = priorTokens,
                       onStopSubagent = actions.cancelSubagent,
                       liveRuntime = if (latestActivity && showWork) effectiveRuntime else null,
-                      onDisclosureChange = { nowOpen ->
-                        // If the user expanded the latest ActivityRow, scrolled up to its header to
-                        // collapse it, or toggled it near the bottom, snap back to the latest edge
-                        // instead of drifting into older messages.
-                        val collapseLatest = !nowOpen && latestActivity && list.firstVisibleItemIndex <= 1
-                        pinLatestEdge(force = collapseLatest)
-                      },
-                      onStepCollapse = {
-                        val collapseLatest = latestActivity && list.firstVisibleItemIndex <= 1
-                        pinLatestEdge(force = collapseLatest)
-                      },
+                      onDisclosureChange = { pinLatestEdge() },
+                      onStepCollapse = { pinLatestEdge() },
+                      loadEventDetail = actions.loadEventDetail,
+                      saveFiles = actions.saveFiles,
                     )
                   }
                   is TranscriptItem.Note -> ChatSelection {
@@ -729,7 +761,7 @@ internal fun ThreadView(
                 val row = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
                 val offset = list.firstVisibleItemScrollOffset
                 val content = currentLayout.rows.getOrNull(index)
-                if (row == null || list.isScrollInProgress || (index == 0 && offset == 0) ||
+                if (following || row == null || list.isScrollInProgress || (index == 0 && offset == 0) ||
                     content?.key != row.key || content.reply != null || content.item !is TranscriptItem.Reply) null
                 else Triple(row.key, row.size, offset)
               }.collect { current ->
@@ -767,11 +799,38 @@ internal fun ThreadView(
                   cur.reversedIndex !in visibleIndices
               }
             }
-            LaunchedEffect(items.lastOrNull()?.key) {
-              // Sending a message always returns the user to the live edge, even if they were
-              // reading older history.
-              // Incoming assistant/tool updates auto-follow only while already near that edge.
-              if (items.lastOrNull() is TranscriptItem.User || !away) list.animateScrollToItem(0)
+            // A committed user event can arrive together with the first tool or assistant row.
+            val latestUserId = remember(s.events) { s.events.lastOrNull { it.kind == "user" }?.id }
+            var followedUserId by remember(list) { mutableStateOf(latestUserId) }
+            LaunchedEffect(list, latestUserId) {
+              if (latestUserId == null || latestUserId == followedUserId) return@LaunchedEffect
+              jumpJob?.cancel()
+              following = true
+              list.scrollToItem(0)
+              followedUserId = latestUserId
+            }
+            // Observe measured geometry, not text or object hashes. A reverse list normally stays
+            // pinned by itself, including when sections of a long reply are mounted asynchronously.
+            LaunchedEffect(list) {
+              var previous: TranscriptEdge? = null
+              snapshotFlow {
+                val info = list.layoutInfo
+                TranscriptEdge(atLatest(), list.isScrollInProgress, info.totalItemsCount,
+                  info.viewportSize, info.visibleItemsInfo.firstOrNull { it.index == 0 }?.size)
+              }.collect { edge ->
+                val old = previous
+                previous = edge
+                if (edge.scrolling || edge.rowCount == 0) return@collect
+                if (edge.atLatest) {
+                  following = true
+                } else if (following && old != null) {
+                  val remeasured = old.rowCount != edge.rowCount || old.viewport != edge.viewport ||
+                    (edge.latestSize != null && edge.latestSize != old.latestSize)
+                  // Accessibility scrolls can move the list without dispatching nested touch input.
+                  if (remeasured && !list.isScrollInProgress) list.requestScrollToItem(0)
+                  else following = false
+                }
+              }
             }
             StickyPromptAnchor(
               turns = turns,
@@ -813,16 +872,21 @@ internal fun ThreadView(
             if (showArtifacts) SessionArtifactsPill(artifactsSummary, onClick = { indexDialog = true })
           }
           if (showWork) {
-            LiveWorkStatus(
-              effectiveRuntime,
-              liveLabel,
-              liveReply,
-              streams,
-              Modifier.widthIn(max = if (isCompacting) 240.dp else 204.dp),
-              turnCompletedTokens = liveTurnCompleted,
-            )
+            key(task?.id, liveTurnId, effectiveRuntime.startedElapsedMs, isCompacting) {
+              LiveWorkStatus(
+                effectiveRuntime,
+                liveLabel,
+                liveReply,
+                streams,
+                Modifier.widthIn(max = if (isCompacting) 240.dp else 204.dp),
+                turnCompletedTokens = liveTurnCompleted,
+              )
+            }
           }
         }
+      }
+      task?.id?.let { effectiveRuntime.runs[it]?.pendingImport }?.let { pending ->
+        InlineImportCard(pending)
       }
       Composer(
         s,

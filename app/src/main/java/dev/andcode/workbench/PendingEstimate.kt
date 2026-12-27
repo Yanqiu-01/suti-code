@@ -27,12 +27,14 @@ internal fun pendingEstimate(s: WorkbenchUi, model: WorkbenchModel, prompt: Stri
       }
     }
   }
-  val body by produceState(0L, prompt, files, live, s.targetGoal, s.goalPlan, s.planMode) {
-    delay(100)
-    value = withContext(Dispatchers.Default) {
-      val p = model.messagePrompt(ComposerDraft(prompt, files))
-      val text = if (live) p else TargetMode.turnPrompt(s.targetGoal, s.goalPlan, p, s.planMode)
-      ContextTokens.messages(listOf(Message("user", text))).toLong()
+  val body by key(s.composerKey) {
+    produceState(0L, prompt, files, live, s.targetGoal, s.goalPlan, s.planMode) {
+      delay(100)
+      value = withContext(Dispatchers.Default) {
+        val p = model.messagePrompt(ComposerDraft(prompt, files))
+        val text = if (live) p else TargetMode.turnPrompt(s.targetGoal, s.goalPlan, p, s.planMode)
+        ContextTokens.messages(listOf(Message("user", text))).toLong()
+      }
     }
   }
   val media = (files.count(ImageReference::matches) + 6L * files.count(ImageReference::video)) * 2048L

@@ -188,6 +188,35 @@ internal fun progressBlocks(steps: List<Rows.Event>): List<ProgressBlock> = buil
     flush()
 }
 
+private data class FileReceipt(val problem: String?, val files: List<GeneratedFile>)
+
+// Load each finished receipt once, even if its tool block is collapsed. Retain only display data.
+@Composable
+private fun fileReceipts(steps: List<Rows.Event>, loader: (suspend (Rows.Event) -> String)?): Map<String, FileReceipt> {
+    val results = linkedMapOf<String, FileReceipt>()
+    for (e in steps) {
+        if (e.kind != "command_job" || e.status in setOf("QUEUED", "RUNNING")) continue
+        key(e.taskId, e.id, e.detailVersion, e.detailLoaded, e.detailBytes, e.status) {
+            val receipt by produceState<FileReceipt?>(null, e.detail, loader != null) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    val detail = if (e.detailLoaded || loader == null) e.detail else loader(e)
+                    val full = Rows.Event().apply { kind = e.kind; status = e.status; this.detail = detail }
+                    FileReceipt(commandProblem(full), if (e.status == "COMPLETED") generatedFiles(detail) else emptyList())
+                }
+            }
+            receipt?.let { results[e.id] = it }
+        }
+    }
+    return results
+}
+
+private fun Map<String, FileReceipt>.filesByRecency() = values.toList().asReversed()
+    .flatMap { it.files }.distinctBy { it.job to it.path }
+
+@Composable
+internal fun conversationFiles(events: List<Rows.Event>, loader: suspend (Rows.Event) -> String): List<GeneratedFile> =
+    fileReceipts(events, loader).filesByRecency()
+
 @Composable
 internal fun ActivityRow(
     group: TranscriptItem.Activity,
@@ -198,49 +227,16 @@ internal fun ActivityRow(
     onDisclosureChange: (Boolean) -> Unit = {},
     onStepCollapse: () -> Unit = {},
     liveRuntime: RuntimeStatus? = null,
+    loadEventDetail: (suspend (Rows.Event) -> String)? = null,
+    saveFiles: FileSaveActions? = null,
 ) {
-    val blocks = remember(group.steps) { progressBlocks(group.steps) }
-    val lastToolBlock = remember(blocks) { blocks.indexOfLast { it.tools.isNotEmpty() } }
-    var expanded by remember(group.key) { mutableStateOf(false) }
-    val cutoff = (blocks.size - 5).coerceAtLeast(0)
-    val hidden = blocks.take(cutoff).count { !it.needsAttention }
+    val receipts = fileReceipts(group.steps, loadEventDetail)
+    // One disclosure per activity. Files and media keep their own raw event identities.
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (hidden > 0) {
-            TextButton(onClick = {
-                expanded = !expanded
-                onDisclosureChange(expanded)
-            }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text(if (expanded) "收起较早的步骤" else "展开较早的 $hidden 步")
-            }
-        }
-        blocks.forEachIndexed { index, block ->
-            if (!expanded && index < cutoff && !block.needsAttention) return@forEachIndexed
-            key(block.key) {
-                val lead = block.lead
-                if (lead != null) {
-                    if (hasActivityProse(lead.detail, block.tools)) ChatSelection {
-                        MarkdownContent(lead.detail.trim(), Modifier.fillMaxWidth().testTag("activity-prose"))
-                    }
-                    if (block.tools.isEmpty()) StepProgress(lead, streams, priorTokens[lead.id] ?: TokenAccum())
-                }
-                if (block.tools.isNotEmpty()) {
-                    val tools = remember(block.tools, group.closed, group.latestTurn, group.taskRunning) {
-                        TranscriptItem.Activity(block.tools, group.closed, group.latestTurn, taskRunning = group.taskRunning)
-                    }
-                    val blockDuration = if (index == lastToolBlock) durationMs else 0L
-                    val blockRuntime = if (index == lastToolBlock) liveRuntime else null
-                    ToolGroup(tools, streams, blockDuration, onStopSubagent, onDisclosureChange,
-                        onStepCollapse, blockRuntime, lead, lead?.let { priorTokens[it.id] } ?: TokenAccum())
-                }
-            }
-        }
-        if (lastToolBlock < 0 && durationMs >= MIN_VISIBLE_DURATION_MS && group.active == null && group.liveSubagents == 0) {
-            Text(
-                "已工作 ${formatWorkDuration(durationMs)}",
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                modifier = Modifier.testTag("activity-duration-${group.key}"),
-            )
+        ToolGroup(group, streams, durationMs, onStopSubagent, onDisclosureChange,
+            onStepCollapse, liveRuntime, priorTokens, loadEventDetail, receipts.values.mapNotNull { it.problem })
+        if (saveFiles != null && receipts.isNotEmpty()) {
+            GeneratedFilesRow(receipts.filesByRecency(), saveFiles, onDisclosureChange)
         }
         if (group.media.isNotEmpty()) {
             val (files, direct) = remember(group.media) { group.media.partition { it.commandImage } }

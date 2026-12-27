@@ -65,7 +65,7 @@ result=dict(version=version,versionCode=code,testsPassed=sum(suites.values()),fa
 print(json.dumps(result))
 if args.output:
     out=args.output.resolve()
-    check((root/'README.md').read_text().startswith('# AndCode 编程台 '+version+'\n'),'请更新说明文档')
+    check((root/'README.md').read_text().startswith('# Suti-Code '+version+'\n'),'请更新说明文档')
     report=(root/'TEST_REPORT.md').read_text()
     check(f'{version}（{code}）' in report and str(result['testsPassed']) in report,'请更新测试报告')
     subprocess.run([sys.executable,str(root/'tools/package-iteration.py'),'--output',str(out)],check=True)

@@ -58,6 +58,8 @@ fun WorkbenchApp(model: WorkbenchModel) {
   val scheme = remember(s.palette, dark) { MacaronPalette.scheme(s.palette, dark) }
   MaterialTheme(colorScheme = scheme, typography = workbenchTypography(s.fontPath, s.fontScale)) {
     CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+    val recallChoice by model.recallDialog.collectAsStateWithLifecycle()
+    recallChoice?.let { choice -> key(choice) { ConversationRecallDialog(choice) } }
     var activeNotice by remember { mutableStateOf("") }
     var noticeEpoch by remember { mutableIntStateOf(0) }
     var library by rememberSaveable { mutableStateOf(false) }
@@ -299,7 +301,7 @@ fun WorkbenchApp(model: WorkbenchModel) {
           overlay = history || library,
           onCopyId = { id ->
             runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(id)) }
-              .onSuccess { model.notify("已复制会话 ID") }
+              .onSuccess { model.notify("已复制会话 ID，粘贴到其他会话发送即可预览引用") }
               .onFailure { model.notify("复制会话 ID 失败") }
           },
         )
@@ -370,7 +372,7 @@ fun WorkbenchApp(model: WorkbenchModel) {
                      close = { history = false },
                      onCopyId = { id ->
                        runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(id)) }
-                         .onSuccess { model.notify("已复制会话 ID") }
+                         .onSuccess { model.notify("已复制会话 ID，粘贴到其他会话发送即可预览引用") }
                          .onFailure { model.notify("复制会话 ID 失败") }
                      },
                    )
@@ -383,7 +385,7 @@ fun WorkbenchApp(model: WorkbenchModel) {
                     showConnections,
                     onCopyId = { id ->
                       runCatching { clipboard.setText(androidx.compose.ui.text.AnnotatedString(id)) }
-                        .onSuccess { model.notify("已复制会话 ID") }
+                        .onSuccess { model.notify("已复制会话 ID，粘贴到其他会话发送即可预览引用") }
                         .onFailure { model.notify("复制会话 ID 失败") }
                     },
                   )
@@ -539,6 +541,7 @@ fun WorkbenchApp(model: WorkbenchModel) {
       onStopSubagent = model::cancelSubagent,
       onStopAllSubagents = model::cancelAllSubagents,
       onDismiss = { subagentPanel = false },
+      loadEventDetail = model::loadEventDetail,
     )
     }
     chatImagePick?.let { (key, item, file) ->

@@ -33,7 +33,7 @@ internal class TurnEvents(
     leaseId: String = "",
     onTerminalState: (TaskState) -> Unit = {},
     onSteer: (String) -> Unit,
-  ): AgentSink = TurnSink(taskId, projectId, config, leaseId, onTerminalState, onSteer)
+  ): TurnSink = TurnSink(taskId, projectId, config, leaseId, onTerminalState, onSteer)
   fun recordDuration(taskId: String, key: String, elapsed: Long) {
     if (elapsed < MIN_VISIBLE_DURATION_MS) return
     // A timing write is auxiliary; it must never turn a successful provider call into a failure.
@@ -69,7 +69,7 @@ internal class TurnEvents(
     }
   }
 
-  private inner class TurnSink(
+  internal inner class TurnSink(
     private val taskId: String,
     private val projectId: String,
     private val config: ApiConfig,
@@ -77,6 +77,9 @@ internal class TurnEvents(
     private val onTerminalState: (TaskState) -> Unit,
     private val onSteer: (String) -> Unit,
   ) : AgentSink {
+    override suspend fun confirmImport(request: FileImportRequest): Boolean =
+      runtime.confirmImport(leaseId, taskId, request)
+
     private val eventRefresh = Mutex()
     private val eventRefreshDirty = java.util.concurrent.atomic.AtomicBoolean(false)
     private val subagentStarts = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -116,10 +119,10 @@ internal class TurnEvents(
       _ui.update { if (it.task?.id == taskId) it.copy(task = task) else it }
     }
 
+    override suspend fun subagentDetail(id: String): String? = repo.subagentDetail(taskId, id)
+
     override suspend fun subagentHistory(): List<SubagentRecord> =
-      repo.events(taskId)
-        .filter { it.kind == "subagent" }
-        .map {
+      repo.subagentHeads(taskId).map {
           SubagentRecord(
             id = it.id,
             title =
@@ -129,7 +132,8 @@ internal class TurnEvents(
                 .trim()
                 .ifBlank { it.title },
             status = it.status,
-            detail = it.detail,
+            detail = it.preview,
+            deferred = it.preview.length > 240,
           )
         }
 
@@ -232,7 +236,7 @@ internal class TurnEvents(
     }
 
     private suspend fun refreshPatches() {
-      val loaded = repo.patches(projectId, patchSnapshot)
+      val loaded = repo.uiPatches(projectId, patchSnapshot)
       val next =
         if (patchSnapshot.size == loaded.size && patchSnapshot.indices.all { patchSnapshot[it] === loaded[it] })
           patchSnapshot
@@ -354,14 +358,13 @@ internal class TurnEvents(
         }
     }
 
-    private suspend fun refreshEvents() {
+    internal suspend fun refreshEvents() {
       eventRefreshDirty.set(true)
       eventRefresh.withLock {
         while (eventRefreshDirty.getAndSet(false)) {
           try {
-            eventSnapshot = repo.events(taskId, eventSnapshot)
-            val events = withLivePreviews(eventSnapshot)
-            _ui.update { if (it.task?.id == taskId) it.copy(events = events) else it }
+            eventSnapshot = repo.uiEvents(taskId, eventSnapshot)
+            _ui.update { if (it.task?.id == taskId) it.copy(events = withLivePreviews(eventSnapshot)) else it }
           } catch (error: Exception) {
             // A waiting publisher can retry the refresh if this owner was cancelled.
             eventRefreshDirty.set(true)

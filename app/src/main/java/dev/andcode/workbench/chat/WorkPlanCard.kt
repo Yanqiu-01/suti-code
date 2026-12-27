@@ -118,7 +118,7 @@ internal fun TargetGoalCard(
           )
         }
         if (target) TextButton(
-          onClick = onClick, modifier = Modifier.heightIn(min = 40.dp).testTag("target-edit"),
+          onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).testTag("target-edit"),
           contentPadding = PaddingValues(horizontal = 4.dp),
         ) { Text("调整", style = MaterialTheme.typography.labelMedium) }
         if (hasPlan) DisclosureArrow(expanded)

@@ -29,6 +29,7 @@ internal suspend fun saveCommandResult(repo:Repository,photos:PhotoAttachments,t
    val a=item as? JsonObject?:continue
    val path=a.text("path")
    if(!ImageReference.media(path) || path in saved)continue
+   if(path !in saveOutputs && ArtifactExport.isBuildFile(path))continue
    try {
     require('\\' !in path && path.none(Char::isISOControl) && path.split('/').none{it in setOf("",".","..")})
     val size=a.text("bytes").toLong()
@@ -71,6 +72,8 @@ internal fun commandProblem(event:Rows.Event):String? {
    add(receipt.text("exit_code").takeIf{it.isNotBlank()}?.let{"退出码 $it"}?:stateLabel(receipt.commandState()))
    receipt.text("first_error").ifBlank{firstCommandError(receipt.text("output"))}.takeIf{it.isNotBlank()}?.let{add(it)}
   }
+  val outputs=receipt.array("unsaved_outputs").mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+  if(outputs.isNotEmpty())add("未写入工作目录："+outputs.joinToString("、"))
   val missing=receipt.array("unsaved_media").mapNotNull{(it as? JsonPrimitive)?.contentOrNull}
   if(missing.isNotEmpty())add("未保存："+missing.joinToString("、"))
  }.joinToString(" · ").ifBlank{null}

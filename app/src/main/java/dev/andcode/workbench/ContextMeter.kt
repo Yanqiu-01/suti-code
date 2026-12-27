@@ -35,18 +35,20 @@ private fun WorkbenchUi.meterDetails():Pair<ContextMeter,dev.andcode.core.Contex
   contextTokensExact -> null
   else -> live
  }
- val source=when {
-  budget!=null->budget.label
-  !contextTokensExact || differentConfig->"本地估算"
-  previousModel->"上次请求 · 原模型"
-  else->"上次请求 · 服务端"
+ // An old provider measurement is not the cost of the newly selected model.
+ // Legacy histories without a local count can still show the original report, explicitly labelled.
+ val useLocal = differentConfig || (previousModel && (historyTokens != null || !contextTokensExact || pendingEstimate != null))
+ val local = ((historyTokens ?: 1).toLong() + contextOverhead).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+ val base = budget?.decisionTokens ?: if (useLocal) local else contextTokens
+ val source = when {
+  budget != null -> budget.label
+  useLocal || !contextTokensExact -> "本地估算"
+  previousModel -> "上次请求 · 原模型"
+  else -> "上次请求 · 服务端"
  }
- val local=((historyTokens?:1).toLong()+contextOverhead).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
- val used=budget?.decisionTokens?:if(differentConfig)local else contextTokens
  val extra = pendingEstimate?.first ?: 0
- val base = if (pendingEstimate != null && previousModel) local else used
  val label = if (pendingEstimate == null) source else
-  "发送前估算${pendingEstimate.second} · $source ${shortTokens(used)}"
+  "发送前估算${pendingEstimate.second} · $source ${shortTokens(base)} + 待发送 ${shortTokens(extra)}"
  return ContextMeter((base.toLong()+extra).coerceIn(0L,Int.MAX_VALUE.toLong()).toInt(),contextPolicy.windowTokens,label) to budget
 }
 // Keep the exact preview during the short interval between clearing a draft and receiving

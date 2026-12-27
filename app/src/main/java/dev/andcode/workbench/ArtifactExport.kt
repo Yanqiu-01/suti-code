@@ -26,14 +26,21 @@ internal object ArtifactExport {
   private val RELATIVE_DIRECTORY = "${Environment.DIRECTORY_DOWNLOADS}/AndCode/"
   internal const val MAX_FILE_BYTES = 128L * 1024L * 1024L
   internal const val MAX_AUTO_SAVE_FILES = 8
-  private val AUTO_SAVE_EXTENSIONS = setOf("apk", "aab", "zip", "jar", "whl")
+  // Keep implicit discovery in sync with andcode-runner.py. JARs require an explicit output.
+  private val AUTO_SAVE_EXTENSIONS = setOf("apk", "aab", "zip", "whl")
+  private val buildFiles = Regex(
+    """(?:^|/)(?:build/(?:intermediates|tmp|generated|kotlin|reports|test-results|outputs/native-debug-symbols)|\.gradle|gradle/wrapper|src/[^/]+/res)/""",
+    RegexOption.IGNORE_CASE,
+  )
+
+  internal fun isBuildFile(path: String) = buildFiles.containsMatchIn(path)
 
   internal fun isAutoSaveArtifact(path: String, saveOutputs: List<String> = emptyList()): Boolean {
-    val clean = path.trim()
-    if (clean.isEmpty()) return false
-    if (clean in saveOutputs) return true
-    val ext = clean.substringAfterLast('/', clean).substringAfterLast('.', "").lowercase()
-    return ext in AUTO_SAVE_EXTENSIONS
+    if (path.isBlank() || path.any { it == '\\' || it.isISOControl() } ||
+        path.split('/').any { it == "" || it == "." || it == ".." }) return false
+    if (saveOutputs.isNotEmpty()) return path in saveOutputs
+    val ext = path.substringAfterLast('/').trimEnd().substringAfterLast('.', "").lowercase()
+    return ext in AUTO_SAVE_EXTENSIONS && !isBuildFile(path)
   }
 
   fun saveToDownloads(context: Context, file: File): String {

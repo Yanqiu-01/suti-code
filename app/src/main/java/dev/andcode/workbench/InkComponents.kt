@@ -40,7 +40,6 @@ internal fun InkRule() {
 internal fun InkEntry(
   kind: String,
   label: String,
-  detail: String = "",
   modifier: Modifier = Modifier,
   compact: Boolean = false,
   onClick: () -> Unit,
@@ -50,30 +49,21 @@ internal fun InkEntry(
     modifier
       .fillMaxWidth()
       .clickable(role = Role.Button, onClick = onClick)
-      .heightIn(min = if (compact) 50.dp else if (detail.isBlank()) 56.dp else 64.dp)
+      .heightIn(min = if (compact) 50.dp else 56.dp)
       .padding(horizontal = 15.dp, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
     InkBadge(kind, compact)
-    Column(Modifier.weight(1f)) {
-      Text(
-        label,
-        style =
-          if (compact) MaterialTheme.typography.titleSmall
-          else MaterialTheme.typography.titleMedium,
-        color = c.onSurface,
-        fontWeight = FontWeight.Medium,
-      )
-      if (detail.isNotBlank())
-        Text(
-          detail,
-          color = c.onSurfaceVariant,
-          style = MaterialTheme.typography.bodySmall,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
-        )
-    }
+    Text(
+      label,
+      modifier = Modifier.weight(1f),
+      style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+      color = c.onSurface,
+      fontWeight = FontWeight.Medium,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
     Glyph("forward", Modifier.size(16.dp))
   }
 }

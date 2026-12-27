@@ -95,6 +95,8 @@ fun SectionHeading(title: String, detail: String = "") {
         detail,
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
   }
 }

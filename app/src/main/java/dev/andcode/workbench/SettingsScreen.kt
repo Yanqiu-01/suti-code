@@ -1,5 +1,7 @@
 package dev.andcode.workbench
 
+import androidx.compose.foundation.selection.toggleable
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -15,8 +17,23 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.andcode.workbench.data.Rows
 
+internal enum class SettingsPage(val title:String) {
+ HOME("设置"), CONNECTIONS("模型连接"), ROUTES("路由组"), SUBAGENT("子组模型"), COMPACTION("压缩模型"),
+ UA("请求标识（UA）"), PHONE_TOOLS("手机工具"), FILES("文件与存储"), EXECUTION("运行环境"), DIAGNOSTICS("运行诊断"),
+ APPEARANCE("外观"), FONT("字体库"), CONTEXT("上下文"), SKILLS("Skills"), SYSTEM_PROMPT("系统提示词");
+ companion object {
+  fun fromTitle(raw:String):SettingsPage = when(raw) {
+   "手机与网络" -> PHONE_TOOLS
+   "运行诊断 / 刷新率" -> DIAGNOSTICS
+   "编程环境" -> EXECUTION
+   else -> entries.firstOrNull { it.title==raw } ?: HOME
+  }
+ }
+}
+
 @Composable
 fun SettingsScreen(
+
   s: WorkbenchUi,
   model: WorkbenchModel,
   onChooseBackground: () -> Unit,
@@ -25,7 +42,8 @@ fun SettingsScreen(
   startPage: String = "设置",
   wallpaper: androidx.compose.ui.graphics.ImageBitmap? = null,
 ) {
-  var page by rememberSaveable(startPage) { mutableStateOf(startPage) }
+  val initialPage = SettingsPage.fromTitle(startPage)
+  var page by rememberSaveable(startPage) { mutableStateOf(initialPage) }
   var importing by remember { mutableStateOf(false) }
   var editor by remember { mutableStateOf(false) }
   var selected by remember { mutableStateOf<Rows.Profile?>(null) }
@@ -34,24 +52,43 @@ fun SettingsScreen(
   var editingRoute by remember { mutableStateOf<dev.andcode.core.RouteGroupSpec?>(null) }
   var deletingRoute by remember { mutableStateOf<dev.andcode.core.RouteGroupSpec?>(null) }
   var query by rememberSaveable { mutableStateOf("") }
+  var settingsQuery by rememberSaveable(startPage) { mutableStateOf("") }
   val connections = rememberLazyListState()
-  var routeParent by rememberSaveable(startPage) { mutableStateOf("模型连接") }
-  fun showRouteGroups() {
-    routeParent = page
-    page = "路由组"
+  var pageStack by rememberSaveable(startPage) { mutableStateOf(emptyList<String>()) }
+  fun openPage(next: SettingsPage) {
+    if (next == page) return
+    pageStack = pageStack + page.title
+    page = next
+  }
+  fun showRouteGroups() { openPage(SettingsPage.ROUTES) }
+  fun selectRailPage(next: SettingsPage) {
+    if (next == page && !editor && !routeEditor && !importing) return
+    page = next
+    pageStack = emptyList()
+    importing = false
+    editor = false
+    routeEditor = false
+    selected = null
+    editingRoute = null
+    settingsQuery = ""
   }
    val roleState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-   LaunchedEffect(page) { if (page == "Skills") model.refreshSkills() }
+   LaunchedEffect(page) { if (page == SettingsPage.SKILLS) model.refreshSkills() }
+
   fun back() {
     when {
       importing -> importing = false
       editor -> editor = false
       routeEditor -> routeEditor = false
-      page == startPage -> onClose()
-      page == "字体库" -> page = "外观"
-      page == "路由组" -> page = routeParent
-      page == "子组模型" || page == "压缩模型" || page == "请求标识（UA）" -> page = "模型连接"
-      else -> page = startPage
+      page == initialPage && pageStack.isEmpty() -> onClose()
+      else -> {
+        val parent = pageStack.lastOrNull()
+        if (parent == null) page = initialPage
+        else {
+          page = SettingsPage.fromTitle(parent)
+          pageStack = pageStack.dropLast(1)
+        }
+      }
     }
   }
   Dialog(
@@ -63,16 +100,35 @@ fun SettingsScreen(
       Modifier.fillMaxSize().systemBarsPadding().imePadding(),
       color = MaterialTheme.colorScheme.background,
     ) {
-      Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        when {
+      BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 900.dp
+        Row(
+          Modifier.fillMaxSize(),
+          horizontalArrangement = if (wide) Arrangement.Start else Arrangement.Center,
+        ) {
+          if (wide && !importing && !editor && !routeEditor) {
+            SettingsNavigationRail(
+              current = page,
+              query = settingsQuery,
+              onQueryChange = { settingsQuery = it },
+              open = ::selectRailPage,
+            )
+          }
+          Column(
+            Modifier
+              .then(if (wide) Modifier.weight(1f) else Modifier.widthIn(max = 680.dp).fillMaxWidth())
+              .fillMaxHeight(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            when {
           importing ->
             ProviderImportPane(s.profiles, s.busy, model::importProfiles) {
               importing = false
               query = ""
             }
-           page == "运行诊断 / 刷新率" -> DiagnosticsPane(model.diagnostics, ::back)
-           page == "编程环境" -> ExecutionSettings(model, ::back)
-           page == "Skills" -> SkillsSettings(
+           page == SettingsPage.DIAGNOSTICS -> DiagnosticsPane(model.diagnostics, ::back)
+           page == SettingsPage.EXECUTION -> ExecutionSettings(model, ::back)
+           page == SettingsPage.SKILLS -> SkillsSettings(
              skills = s.skills,
              loading = s.skillsLoading,
              locked = s.busy || s.projectLoading || s.anyTaskRunning,
@@ -83,7 +139,7 @@ fun SettingsScreen(
              onDelete = model::deleteSkill,
              onBack = ::back,
            )
-           page == "系统提示词" ->
+           page == SettingsPage.SYSTEM_PROMPT ->
             SystemPromptPane(
               s.customSystem,
               s.busy || s.projectLoading || s.anyTaskRunning,
@@ -96,7 +152,7 @@ fun SettingsScreen(
                 when {
                   editor -> if (selected == null) "添加 API 配置" else "编辑 API 配置"
                   routeEditor -> if (editingRoute == null) "新建路由组" else "编辑路由组"
-                  else -> page
+                  else -> page.title
                 },
                 ::back,
                 "settings-back",
@@ -119,14 +175,15 @@ fun SettingsScreen(
                     model = model,
                     onDone = { routeEditor = false },
                   )
-                page == "设置" -> SettingsIndex(s, model::setManualApproval) { page = it }
-                page == "请求标识（UA）" ->
+                page == SettingsPage.HOME -> SettingsIndex(s, model::setManualApproval) { openPage(SettingsPage.fromTitle(it)) }
+                page == SettingsPage.UA ->
                   DefaultUaPane(s.defaultUa) {
                     model.setDefaultUa(it)
                     back()
                   }
-                page == "手机与网络" -> PhoneToolsPanel(s, model::selectPhoneAccess, model::cancelTask)
-                page == "模型连接" ->
+                page == SettingsPage.FILES -> FileStorageSettings(model, s.events)
+                page == SettingsPage.PHONE_TOOLS -> PhoneToolsPanel(s, model::selectPhoneAccess, model::cancelTask)
+                page == SettingsPage.CONNECTIONS ->
                   ConnectionList(
                     s,
                     query,
@@ -139,9 +196,9 @@ fun SettingsScreen(
                     },
                     model::selectProfile,
                     { deleting = it },
-                    openSettings = { if (it == "路由组") showRouteGroups() else page = it },
+                    openSettings = { openPage(SettingsPage.fromTitle(it)) },
                   )
-                page == "路由组" ->
+                page == SettingsPage.ROUTES ->
                   RouteGroupListPane(
                     s = s,
                     onCreate = {
@@ -163,9 +220,9 @@ fun SettingsScreen(
                     onTest = model::testRouteGroup,
                     onCancelTest = model::cancelProfileTest,
                   )
-                page == "子组模型" || page == "压缩模型" -> roleState.SaveableStateProvider(page) {
+                page == SettingsPage.SUBAGENT || page == SettingsPage.COMPACTION -> roleState.SaveableStateProvider(page.title) {
                   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                    if (page == "子组模型") {
+                    if (page == SettingsPage.SUBAGENT) {
                       RoleModelCard(
                         followLabel = "跟随主对话", s = s, current = s.subagentModel,
                         editable = !s.busy, tagPrefix = "subagent-model",
@@ -180,8 +237,8 @@ fun SettingsScreen(
                     }
                   }
                 }
-                page == "字体库" -> FontCatalogPane(s, model::downloadFont, model::selectFont)
-                page == "上下文" ->
+                page == SettingsPage.FONT -> FontCatalogPane(s, model::downloadFont, model::selectFont)
+                page == SettingsPage.CONTEXT ->
                   Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp)
                   ) {
@@ -190,10 +247,12 @@ fun SettingsScreen(
                     }
                   }
                 else -> AppearancePane(s, model, onChooseBackground, onChooseFont, wallpaper) {
-                  page = "字体库"
+                  openPage(SettingsPage.FONT)
                 }
               }
             }
+        }
+          }
         }
       }
     }
@@ -269,45 +328,52 @@ internal fun SettingsIndex(
   ) {
     SectionLabel("模型与会话")
     InkGroup {
-      InkEntry(
-        "connect",
-        "模型连接",
-        modifier = Modifier.testTag("settings-connections"),
-      ) {
-        open("模型连接")
-      }
-       InkRule()
-       SystemPromptSettingsEntry(s.customSystem) { open("系统提示词") }
-       InkRule()
-       InkEntry("skills", "Skills", modifier = Modifier.testTag("settings-skills")) { open("Skills") }
-       InkRule()
-       InkEntry("context", "上下文") { open("上下文") }
+      InkEntry("connect", "模型连接", modifier = Modifier.testTag("settings-connections")) { open("模型连接") }
+      InkRule()
+      SystemPromptSettingsEntry(s.customSystem) { open("系统提示词") }
+      InkRule()
+      InkEntry("skills", "Skills", modifier = Modifier.testTag("settings-skills")) { open("Skills") }
+      InkRule()
+      InkEntry("context", "上下文") { open("上下文") }
     }
-    SectionLabel("工作台")
+    SectionLabel("模型策略")
+    InkGroup {
+      InkEntry("target", "路由组", modifier = Modifier.testTag("settings-routes")) { open("路由组") }
+      InkRule()
+      InkEntry("spark", "子组模型", modifier = Modifier.testTag("settings-subagent-model")) { open("子组模型") }
+      InkRule()
+      InkEntry("context", "压缩模型", modifier = Modifier.testTag("settings-compaction-model")) { open("压缩模型") }
+      InkRule()
+      InkEntry("identity", "请求标识（UA）", modifier = Modifier.testTag("settings-ua")) { open("请求标识（UA）") }
+    }
+    SectionLabel("工具与执行")
     InkGroup {
       InkEntry("palette", "外观") { open("外观") }
       InkRule()
-      InkEntry("mobile", "手机与网络", modifier = Modifier.testTag("settings-phone-tools")) {
-        open("手机与网络")
-      }
+      InkEntry("mobile", "手机工具", modifier = Modifier.testTag("settings-phone-tools")) { open("手机工具") }
       InkRule()
-      InkEntry("terminal", "编程环境") { open("编程环境") }
+      InkEntry("folder", "文件与存储", modifier = Modifier.testTag("settings-file-storage")) { open("文件与存储") }
+      InkRule()
+      InkEntry("terminal", "运行环境") { open("运行环境") }
       InkRule()
       Row(
-        Modifier.fillMaxWidth().padding(start = 15.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp)
+          .testTag("manual-approval-toggle")
+          .toggleable(s.manualApproval, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onManualApproval)
+          .padding(start = 15.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
         InkBadge("activity")
-        Text("命令与补丁审批", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-        Switch(
-          checked = s.manualApproval,
-          onCheckedChange = onManualApproval,
-          modifier = Modifier.testTag("manual-approval-toggle"),
-        )
+        Text("命令与补丁审批", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+          fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1,
+          overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Switch(checked = s.manualApproval, onCheckedChange = null)
       }
-      InkRule()
-      InkEntry("diagnostics", "运行诊断 / 刷新率") { open("运行诊断 / 刷新率") }
+    }
+    SectionLabel("诊断")
+    InkGroup {
+      InkEntry("diagnostics", "运行诊断") { open("运行诊断") }
     }
     Text(
       "Suti-Code ${BuildConfig.VERSION_NAME}",

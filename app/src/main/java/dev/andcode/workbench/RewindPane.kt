@@ -2,6 +2,10 @@ package dev.andcode.workbench
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -71,7 +75,7 @@ internal fun RewindPane(
    rewindCheckpointImpact(state, point.event.id)
   }
   RewindConfirmation(
-   prompt = point.prompt,
+   
    enabled = !state.busy && !state.projectLoading && !state.currentTaskRunning && !state.currentTaskLaunching,
    impact = impact,
    onCancel = { selected = null },
@@ -88,7 +92,7 @@ internal fun RewindPane(
   }
   HorizontalDivider()
   Text(
-   "选择一条用户消息，将会话历史回退到该消息之前，并把原始输入放回输入框。如该节点后有 AI 文件改动，可一并回退工作区文件。",
+   "选择要回退的轮次",
    style = MaterialTheme.typography.bodySmall,
    modifier = Modifier.padding(vertical = 12.dp),
   )
@@ -100,7 +104,7 @@ internal fun RewindPane(
   ) {
    items(events.asReversed(), key = { it.event.id }) { point ->
     val event = point.event
-    val prompt = point.prompt.ifBlank { "（空消息）" }
+    val prompt = point.prompt.trimStart().take(160).ifBlank { "（空消息）" }
     val impact = remember(state.events, state.patches, event.id) {
      rewindCheckpointImpact(state, event.id)
     }
@@ -115,10 +119,10 @@ internal fun RewindPane(
      color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
      Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-      Text(prompt, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+      Text(prompt, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
       if (impact.hasChanges) {
        Text(
-        "含 ${impact.summary()}（可联合回退）",
+        impact.summary(),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.tertiary,
        )
@@ -130,7 +134,7 @@ internal fun RewindPane(
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
        )
-       Text("回退到此处 →", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+       Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
       }
      }
     }
@@ -141,45 +145,45 @@ internal fun RewindPane(
 
 @Composable
 internal fun RewindConfirmation(
- prompt: String,
+ 
  enabled: Boolean,
  impact: RewindCheckpointImpact = RewindCheckpointImpact(),
  onCancel: () -> Unit,
  onConfirm: (Boolean) -> Unit,
 ) {
- var revertFiles by remember(prompt, impact) { mutableStateOf(impact.hasChanges) }
+ var revertFiles by remember(impact) { mutableStateOf(impact.hasChanges) }
+ var showPaths by remember(impact) { mutableStateOf(false) }
  AlertDialog(
   onDismissRequest = onCancel,
   modifier = Modifier.testTag("rewind-confirmation"),
-  title = { Text("回退到这轮发送前？") },
+  title = { Text("确认回退？") },
   text = {
-   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    Text(prompt, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+   Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Text(
-     if (impact.hasChanges && revertFiles)
-      "本轮及之后的消息和模型上下文将被移除，原始输入放回输入框，并自动撤销此节点后的 AI 文件改动（保留不冲突的手动编辑）。"
-     else
-      "本轮及之后的消息和模型上下文将被移除，原始输入放回输入框。工作区文件保持现状。"
+     "将移除本轮及之后的消息，原输入会放回输入框。",
+     modifier = Modifier.testTag("rewind-confirmation-summary"),
     )
     if (impact.hasChanges) {
      Row(
-      Modifier.fillMaxWidth().clickable { revertFiles = !revertFiles }.testTag("rewind-revert-files"),
+      Modifier.fillMaxWidth().heightIn(min = 48.dp)
+       .toggleable(revertFiles, role = Role.Checkbox, onValueChange = { revertFiles = it })
+       .testTag("rewind-revert-files"),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
      ) {
-      Checkbox(checked = revertFiles, onCheckedChange = { revertFiles = it })
+      Checkbox(checked = revertFiles, onCheckedChange = null)
       Column(Modifier.weight(1f)) {
-       Text("同时回退 AI 文件改动（联合检查点）", style = MaterialTheme.typography.labelLarge)
-       Text(
-        impact.summary() +
-         if (impact.paths.isNotEmpty())
-          " · " + impact.paths.take(3).joinToString("、") + if (impact.paths.size > 3) " 等" else ""
-         else "",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-       )
+       Text("同时回退文件改动", style = MaterialTheme.typography.labelLarge)
+       Text(impact.summary(), style = MaterialTheme.typography.bodySmall)
+      }
+     }
+     if (impact.paths.isNotEmpty()) {
+      TextButton(onClick = { showPaths = !showPaths }) {
+       Text(if (showPaths) "收起文件" else "查看 ${impact.paths.size} 个文件")
+      }
+      if (showPaths) {
+       Text("勾选后将撤销已应用的改动并取消待审补丁，冲突会跳过。", style = MaterialTheme.typography.bodySmall)
+       impact.paths.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
       }
      }
     }
@@ -190,7 +194,7 @@ internal fun RewindConfirmation(
     onClick = { onConfirm(impact.hasChanges && revertFiles) },
     enabled = enabled,
     modifier = Modifier.testTag("confirm-rewind"),
-   ) { Text("确认回退") }
+   ) { Text("回退") }
   },
   dismissButton = {
    TextButton(onClick = onCancel, modifier = Modifier.testTag("cancel-rewind")) { Text("取消") }

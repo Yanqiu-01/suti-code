@@ -27,8 +27,9 @@ android {
         manifestPlaceholders["andcodeAppLabel"] = if (parallelInstall) "Suti-Code 并装版" else "Suti-Code"
         minSdk = 26
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.4.7"
+        versionCode = 109
+        versionName = "1.6.1"
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

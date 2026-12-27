@@ -22,7 +22,7 @@ internal class CommandSession(
         (if (localEnvironment.state.value.androidReady)
           " Android SDK=/opt/android-sdk，已准备 API35、Build Tools36.1.0、OpenJDK21/17 和 ARM64/QEMU aapt2。JAVA_HOME 默认 /usr/lib/jvm/java-21-openjdk-arm64；需 JDK17 时在同一命令显式设置。Gradle 使用项目自己的 ./gradlew，共享依赖缓存；可用 sdkmanager 添加其他 API。"
         else " Android SDK/JDK 未登记准备，请用户在编程环境设置安装 Android 工具后再构建 Android。") +
-        " 每次命令在新候选副本执行，不把上次命令生成的文件当作仍然存在；需要的生成、构建、测试放在同一命令中。如需把生成的 APK、ZIP、文档或二进制产物直接写入当前工作目录，在 run_command 传入 save_outputs 相对路径列表。]"
+        " 每次命令在新候选副本执行，不把上次命令生成的文件当作仍然存在；需要的生成、构建、测试放在同一命令中。用户要求生成或交付 APK、ZIP、文档或二进制文件时，run_command 必须传入 save_outputs 相对路径列表，成功后直接写回当前工作目录，不让用户手动搬运。]"
     else if (runnerSettings.localMode)
       "[${localEnvironment.unavailableReason}。]"
     else ""
@@ -90,6 +90,7 @@ internal class CommandSession(
               put("snapshot_sha256", snapshot.digest)
               put("command", request.command)
               put("directory", request.directory)
+              put("parent_event_id", request.parentEventId)
             }
             .toString()
         val event =
@@ -99,7 +100,7 @@ internal class CommandSession(
             if (local) "手机本地命令" else "运行端命令",
             api.redact(metadata),
             "RUNNING",
-            "",
+            request.parentEventId,
           )
         runtime.phase(leaseId.ifBlank { null }, if (local) "正在手机上执行命令" else "正在执行命令")
         fun clean(text: String) = api.redact(runner?.redact(text) ?: text)

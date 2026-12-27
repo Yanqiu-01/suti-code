@@ -50,6 +50,9 @@ internal fun WorkbenchSidebar(
 ) {
   val c = MaterialTheme.colorScheme
   val armed = rememberSaveable { mutableStateOf<String?>(null) }
+  val order = rememberSidebarOrder()
+  val byId = remember(s.recentTasks) { s.recentTasks.associateBy { it.id } }
+  val orderedIds = order.ids(byId.keys.toList())
   Surface(
     color = sidebarContainerColor(c),
     contentColor = c.onSurface,
@@ -110,6 +113,7 @@ internal fun WorkbenchSidebar(
         }
         LazyColumn(
           Modifier.weight(1f).fillMaxWidth().padding(top = 10.dp).testTag("sidebar-list"),
+          state = order.list,
           verticalArrangement = Arrangement.spacedBy(2.dp),
           contentPadding = PaddingValues(bottom = 10.dp),
         ) {
@@ -203,6 +207,11 @@ internal fun WorkbenchSidebar(
                 style = MaterialTheme.typography.bodySmall,
                 color = c.onSurfaceVariant,
               )
+              if (order.manual && orderedIds.size > 1)
+                TextButton(onClick = { order.save(emptyList()) }, enabled = order.held == null,
+                  modifier = Modifier.testTag("sidebar-reset-order"), contentPadding = PaddingValues(horizontal = 6.dp)) {
+                  Text("按时间", style = MaterialTheme.typography.bodySmall)
+                }
               if (s.project != null || s.recentTasks.isNotEmpty())
                 TextButton(
                   onClick = onHistory,
@@ -222,7 +231,7 @@ internal fun WorkbenchSidebar(
                 modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 12.dp),
               )
             }
-          items(s.recentTasks, key = { "sidebar-task-${it.id}" }) { task ->
+          items(orderedIds.mapNotNull(byId::get), key = { "sidebar-task-${it.id}" }) { task ->
             val status = when {
               s.isTaskRunning(task.id) -> "运行中"
               task.state in setOf("WAITING_APPROVAL", "FAILED", "INTERRUPTED") -> stateLabel(task.state)
@@ -240,6 +249,8 @@ internal fun WorkbenchSidebar(
               { onDeleteTask(task) },
               short = true,
               onCopyId = onCopyId,
+              sidebarOrder = order,
+              recentIds = orderedIds,
             )
           }
         }

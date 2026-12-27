@@ -58,22 +58,17 @@ internal fun ToolGroup(
   onDisclosureChange: (Boolean) -> Unit = {},
   onStepCollapse: () -> Unit = {},
   liveRuntime: RuntimeStatus? = null,
-  lead: Rows.Event? = null,
-  prior: TokenAccum = TokenAccum(),
+  priorTokens: Map<String, TokenAccum> = emptyMap(),
+  loadEventDetail: (suspend (Rows.Event) -> String)? = null,
+  problems: List<String> = emptyList(),
 ) {
   val scheme = MaterialTheme.colorScheme
   var openedAt by remember(group.key) { mutableStateOf<String?>(null) }
   val open = disclosureOpen(openedAt, group.epoch)
-  var lastOpen by remember(group.key) { mutableStateOf(open) }
-  LaunchedEffect(open) {
-    if (lastOpen && !open) onDisclosureChange(false)
-    lastOpen = open
-  }
   val hasLiveWork = group.active != null || group.liveSubagents > 0
   val displayedSummary = rememberStableActivitySummary(group.summary, hasLiveWork, group.key)
   val tick by rememberWorkTick(hasLiveWork && liveRuntime?.active == true)
   val liveElapsed = if (hasLiveWork && liveRuntime?.active == true) liveRuntime.workMillis(tick) else 0L
-  val displaySteps = remember(group.steps) { collapsedToolSteps(group.steps) }
   Column(Modifier.fillMaxWidth().testTag("activity")) {
     Row(
       Modifier.widthIn(max = 248.dp)
@@ -85,6 +80,7 @@ internal fun ToolGroup(
           openedAt = next
           onDisclosureChange(nextOpen)
         }
+        .testTag("activity-disclosure-${group.key}")
         .semantics { stateDescription = if (open) "已展开" else "已折叠" }
         .heightIn(min = 32.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -141,25 +137,10 @@ internal fun ToolGroup(
         )
       DisclosureArrow(open)
     }
-    val receipts = remember(group.steps) { group.steps.filter { it.kind == "command_job" } }
-    val problems by
-      produceState<List<String>>(emptyList(), receipts) {
-        value =
-          if (receipts.isEmpty()) emptyList()
-          else
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-              receipts.mapNotNull(::commandProblem)
-            }
-      }
-    problems.forEach { problem ->
-      ChatSelection {
-        Text(
-          problem,
-          Modifier.padding(bottom = 6.dp),
-          style = MaterialTheme.typography.bodySmall,
-          color = scheme.error,
-        )
-      }
+    val failureDetails = problems
+    if (!open && problems.any { it.startsWith("未写入工作目录：") }) {
+      Text("有产物未写入工作目录，展开查看", Modifier.testTag("activity-unsaved-outputs"),
+        style = MaterialTheme.typography.bodySmall, color = scheme.error)
     }
     AnimatedVisibility(
       visible = open,
@@ -174,19 +155,70 @@ internal fun ToolGroup(
           .border(BorderStroke(0.6.dp, scheme.outlineVariant.copy(alpha = .5f)), RoundedCornerShape(14.dp))
           .padding(horizontal = 10.dp, vertical = 6.dp)
       ) {
-        if (lead != null) StepProgress(lead, streams, prior)
-        displaySteps.forEachIndexed { idx, e ->
-          key(e.id) {
-            Step(
-              e = e,
-              phase = group.effectiveStatus(e),
-              epoch = group.epoch,
-              streams = streams,
-              isFirst = idx == 0,
-              isLast = idx == displaySteps.lastIndex,
-              onStopSubagent = onStopSubagent,
-              onStepCollapse = onStepCollapse,
+        Text("执行过程", Modifier.testTag("activity-section-label"),
+          style = MaterialTheme.typography.labelSmall, color = scheme.tertiary)
+        failureDetails.forEach { problem ->
+          ChatSelection {
+            Text(
+              problem,
+              Modifier.padding(bottom = 6.dp).testTag("activity-error-summary"),
+              style = MaterialTheme.typography.bodySmall,
+              color = scheme.error,
             )
+          }
+        }
+        val blocks = remember(group.steps) { progressBlocks(group.steps) }
+        blocks.forEach { block ->
+          key(block.key) {
+            block.lead?.let { lead ->
+              if (hasActivityProse(lead.detail, block.tools)) ChatSelection {
+                MarkdownContent(lead.detail.trim(), Modifier.fillMaxWidth().testTag("activity-prose"))
+              }
+              StepProgress(lead, streams, priorTokens[lead.id] ?: TokenAccum())
+            }
+            val rows = remember(block.tools) { toolRows(block.tools) }
+            rows.forEachIndexed { idx, row ->
+              key(row.first.id) {
+                val grouped = row.members.size > 1
+                var expanded by remember(group.epoch) { mutableStateOf(false) }
+                if (grouped) {
+                  val phases = row.members.map(group::effectiveStatus)
+                  val failures = phases.count { it == "FAILED" || it == "TIMED_OUT" }
+                  val status = when {
+                    failures > 0 -> "$failures 失败"
+                    "WAITING_APPROVAL" in phases -> "待审批"
+                    "RUNNING" in phases || "QUEUED" in phases -> "进行中"
+                    "INTERRUPTED" in phases || "CANCELLED" in phases -> "未完成"
+                    else -> ""
+                  }
+                  Row(
+                    Modifier.fillMaxWidth().testTag("activity-tool-group-${row.first.id}")
+                      .clickable(role = Role.Button) {
+                        expanded = !expanded
+                        if (!expanded) onStepCollapse()
+                      }
+                      .semantics { stateDescription = if (expanded) "已展开" else "已折叠" }
+                      .heightIn(min = 42.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(row.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.labelSmall,
+                      color = if (failures > 0) scheme.error else scheme.onSurfaceVariant)
+                    DisclosureArrow(expanded, nested = true)
+                  }
+                }
+                if (!grouped || expanded) row.members.forEachIndexed { memberIndex, event ->
+                  key(event.id) {
+                    Step(event, group.effectiveStatus(event), group.epoch, streams,
+                      isFirst = if (grouped) memberIndex == 0 else idx == 0,
+                      isLast = if (grouped) memberIndex == row.members.lastIndex else idx == rows.lastIndex,
+                      onStopSubagent = onStopSubagent, onStepCollapse = onStepCollapse,
+                      loadEventDetail = loadEventDetail)
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -204,18 +236,14 @@ private fun Step(
   isLast: Boolean = false,
   onStopSubagent: (String) -> Unit = {},
   onStepCollapse: () -> Unit = {},
+  loadEventDetail: (suspend (Rows.Event) -> String)? = null,
 ) {
   var openedAt by remember(e.id) { mutableStateOf<String?>(null) }
   val token = "$epoch:${e.status}"
   val open = disclosureOpen(openedAt, token)
-  var lastOpen by remember(e.id) { mutableStateOf(open) }
-  LaunchedEffect(open) {
-    if (lastOpen && !open) onStepCollapse()
-    lastOpen = open
-  }
   val scheme = MaterialTheme.colorScheme
   val runningStep = phase == "RUNNING" || phase == "QUEUED"
-  val failedStep = phase == "FAILED"
+  val failedStep = phase == "FAILED" || phase == "TIMED_OUT"
   val subagentStream = remember(streams,e.id,phase) {
     if(e.kind=="subagent" && runningStep && e.status=="RUNNING") streams?.observe(e.id) else null
   }
@@ -223,7 +251,14 @@ private fun Step(
     val latest by subagentStream.collectAsStateWithLifecycle()
     latest.orEmpty()
   } else ""
- val subagentPreview = if(e.kind=="subagent") (if(runningStep) subagentLive else e.detail).takeLast(280).trim().ifBlank { e.detail.takeLast(280).trim() } else ""
+  val subagentPreview = when {
+    e.kind != "subagent" -> ""
+    runningStep -> subagentLive.takeLast(280).trim().ifBlank { e.detail.takeLast(280).trim() }
+    e.detailLoaded || loadEventDetail == null -> e.detail.takeLast(280).trim()
+    else -> key(e.id, e.detailVersion) {
+      produceState("") { value = loadEventDetail(e).takeLast(280).trim() }.value
+    }
+  }
   val nodeColor =
     when {
       failedStep -> scheme.error
@@ -287,7 +322,7 @@ private fun Step(
           if (e.kind == "subagent") {
             Text("只读", style = MaterialTheme.typography.labelSmall, color = scheme.secondary)
             if(runningStep && e.kind=="subagent") StepProgress(e,streams)
- if (subagentPreview.isNotBlank()) {
+ if (!open && subagentPreview.isNotBlank()) {
   Text(
    subagentPreview,
    style = MaterialTheme.typography.labelSmall,
@@ -316,7 +351,7 @@ private fun Step(
         )
         DisclosureArrow(open, nested = true)
       }
-      if (e.kind == "subagent" && (e.detail.isNotBlank() || subagentLive.isNotBlank())) {
+      if (e.kind == "subagent" && (e.detail.isNotBlank() || e.detailBytes > 0 || subagentLive.isNotBlank())) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
           TextButton(
             onClick = { openedAt = toggleDisclosure(openedAt, token) },
@@ -341,18 +376,29 @@ private fun Step(
             remember(streams, e.id, phase) {
               if (phase == "RUNNING") streams?.observe(e.id) else null
             }
+          val needsLazyDetail = stream == null && !e.detailLoaded && loadEventDetail != null
+          val loadedDetail by
+            produceState<String?>(if (needsLazyDetail) null else e.detail, e.id, e.detailVersion, e.mergedIds, needsLazyDetail) {
+              val loader = loadEventDetail
+              value = if (needsLazyDetail && loader != null) loader(e) else e.detail
+            }
           val detail =
             if (stream != null) {
               val live by stream.collectAsStateWithLifecycle()
               live ?: e.detail
-            } else e.detail
+            } else loadedDetail.orEmpty()
+          val detailLoading = needsLazyDetail && loadedDetail == null
           val chunks = remember(detail) { toolPages(detail) }
           Column(Modifier.fillMaxWidth().padding(10.dp)) {
             ChatSelection {
               androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 240.dp).testTag("tool-output-pages-${e.id}")) {
                 items(chunks.size) { index ->
                   val text = chunks[index].ifEmpty {
-                    if (phase == "RUNNING") "等待工具返回…" else "无文本输出"
+                    when {
+                      detailLoading -> "正在加载输出…"
+                      phase == "RUNNING" -> "等待工具返回…"
+                      else -> "无文本输出"
+                    }
                   }
                   Text(text, style = MaterialTheme.typography.bodySmall.copy(fontFamily = AndCodeMonoFont))
                 }

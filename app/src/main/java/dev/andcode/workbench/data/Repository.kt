@@ -18,6 +18,22 @@ import java.util.concurrent.Callable
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
+internal const val UI_INLINE_EVENT_BYTES=4096
+private val EAGER_UI_EVENT_KINDS=setOf("user","assistant","assistant_step",EventMedia.KIND,"update_plan","config","context","retry")
+internal fun needsEagerEventDetail(kind:String,status:String,detailBytes:Int):Boolean =
+ detailBytes<=UI_INLINE_EVENT_BYTES || status in setOf("RUNNING","QUEUED") || kind in EAGER_UI_EVENT_KINDS ||
+  (kind=="command_job" && status!="COMPLETED")
+internal fun needsEagerPatchBody(status:String):Boolean = status in setOf("PENDING","APPLYING","UNDOING")
+internal fun lightweightEventFromHeader(header:Store.EventHead):Rows.Event =
+ header.event.apply { detail=""; detailLoaded=false; detailBytes=header.detailBytes }
+internal fun lightweightPatchFromMeta(meta:Store.PatchMeta):Rows.Patch =
+ Rows.Patch().apply {
+  id=meta.id; projectId=meta.projectId; taskId=meta.taskId; path=meta.path
+  before=null; after=""; baseHash=meta.baseHash; status=meta.status
+  error=meta.error; journalHash=meta.journalHash; undoContent=null; created=meta.created
+  bodyLoaded=false
+ }
+
 class Repository(private val context:Context,private val database:WorkbenchDatabase) {
  val dao=database.store();private val vault=SecretVault();private val io=Dispatchers.IO
  internal val turnDurations=dev.andcode.workbench.TurnDurationStore(context.getSharedPreferences("work-durations",0))
@@ -68,20 +84,51 @@ class Repository(private val context:Context,private val database:WorkbenchDatab
   dao.taskEventHeaders(task).map { header ->
    val event=header.event
    val old=cached[event.id]
-   val unchanged=old!=null && old.taskId==event.taskId && old.kind==event.kind && old.title==event.title &&
+   val unchanged=old!=null && old.detailLoaded && old.taskId==event.taskId && old.kind==event.kind && old.title==event.title &&
     old.status==event.status && old.patchId==event.patchId && old.created==event.created &&
     old.outputTokens==event.outputTokens && old.outputEstimated==event.outputEstimated &&
     old.detailVersion==event.detailVersion &&
     (if(header.detailBytes<=4096) old.detail==event.detail else old.detail.isNotEmpty())
-   if(unchanged) old!! else dao.event(event.id) ?: header.event
+   if(unchanged) old!! else dao.event(event.id)?.also { it.detailBytes=header.detailBytes; it.detailLoaded=true } ?: header.event.also { it.detailBytes=header.detailBytes }
   }
  }
+ /** Keep large collapsed tool outputs out of UI heap; load on demand only when expanded. */
+ internal suspend fun uiEvents(task:String,previous:List<Rows.Event> = emptyList())=withContext(io){
+  val cached=if(previous.isEmpty()) emptyMap() else previous.associateBy { it.id }
+  dao.taskEventHeaders(task).map { header ->
+   val event=header.event
+   val eager=needsEagerEventDetail(event.kind,event.status,header.detailBytes)
+   val old=cached[event.id]
+   val sameMeta=old!=null && old.taskId==event.taskId && old.kind==event.kind && old.title==event.title &&
+    old.status==event.status && old.patchId==event.patchId && old.created==event.created &&
+    old.outputTokens==event.outputTokens && old.outputEstimated==event.outputEstimated &&
+    old.detailVersion==event.detailVersion
+   if(eager) {
+    val unchanged=sameMeta && old.detailLoaded &&
+     (if(header.detailBytes<=4096) old.detail==event.detail else old.detail.isNotEmpty())
+    if(unchanged) old
+    else if(header.detailBytes<=4096) event.also { it.detailLoaded=true; it.detailBytes=header.detailBytes }
+    else dao.event(event.id)?.also { it.detailLoaded=true; it.detailBytes=header.detailBytes }
+     ?: event.also { it.detailLoaded=true; it.detailBytes=header.detailBytes }
+   } else {
+    if(sameMeta && !old.detailLoaded && old.detailBytes==header.detailBytes) old
+    else lightweightEventFromHeader(header)
+   }
+  }
+ }
+ internal suspend fun subagentHeads(task:String)=withContext(io){dao.subagentHeads(task)}
+ internal suspend fun subagentDetail(task:String,id:String)=withContext(io){dao.subagentEvent(task,id)?.detail}
+ internal suspend fun eventDetail(id:String)=withContext(io){dao.event(id)?.detail.orEmpty()}
+ internal suspend fun eventDetails(ids:List<String>)=withContext(io){
+  ids.mapNotNull{dao.event(it)?.detail?.takeIf(String::isNotBlank)}.joinToString("\n\n---\n\n")
+ }
+ internal suspend fun patch(id:String)=withContext(io){dao.patch(id)}
  suspend fun patches(project:String,previous:List<Rows.Patch> = emptyList())=withContext(io){
   if(previous.isEmpty())return@withContext dao.projectPatches(project)
   val cached=previous.associateBy{it.id}
   dao.projectPatchMetas(project).mapNotNull{meta->
    val old=cached[meta.id]
-   val reusable=old!=null && meta.status !in setOf("PENDING","APPLYING","UNDOING") &&
+   val reusable=old!=null && old.bodyLoaded && !needsEagerPatchBody(meta.status) &&
     old.projectId==meta.projectId && old.taskId==meta.taskId && old.path==meta.path &&
     old.baseHash==meta.baseHash && old.status==meta.status && old.error==meta.error &&
     old.journalHash==meta.journalHash && old.created==meta.created &&
@@ -89,6 +136,22 @@ class Repository(private val context:Context,private val database:WorkbenchDatab
     (meta.afterBytes==0 || old.after.isNotEmpty()) &&
     (meta.undoBytes==0 || !old.undoContent.isNullOrEmpty())
    if(reusable) old else dao.patch(meta.id)
+  }
+ }
+ /** Keep historical applied/rejected/undone full-file patch bodies out of UI heap; load on demand when opened. */
+ internal suspend fun uiPatches(project:String,previous:List<Rows.Patch> = emptyList())=withContext(io){
+  val cached=if(previous.isEmpty()) emptyMap() else previous.associateBy{it.id}
+  dao.projectPatchMetas(project).mapNotNull{meta->
+   if(needsEagerPatchBody(meta.status)) {
+    dao.patch(meta.id)
+   } else {
+    val old=cached[meta.id]
+    val reusable=old!=null && !old.bodyLoaded &&
+     old.projectId==meta.projectId && old.taskId==meta.taskId && old.path==meta.path &&
+     old.baseHash==meta.baseHash && old.status==meta.status && old.error==meta.error &&
+     old.journalHash==meta.journalHash && old.created==meta.created
+    if(reusable) old else lightweightPatchFromMeta(meta)
+   }
   }
  }
  internal suspend fun patchSummaries(project:String)=withContext(io){dao.projectPatchSummaries(project)}
@@ -225,21 +288,16 @@ class Repository(private val context:Context,private val database:WorkbenchDatab
   dao.putProject(Rows.Project().apply{id=DirectoryScope.HOME_ID;name="主目录";rootPath=root.canonicalPath;copyStatus="应用内主目录";updated=System.currentTimeMillis()})
   DirectoryScope.HOME_ID
  }}
- internal suspend fun importHomeFile(library:DeviceLibrary,ref:DeviceRef):String {
-  val home=homeProject()
-  return withContext(io){workspaceLock.withLock {
-   val w=workspace(requireNotNull(dao.project(home)))
-   val name=ref.path.substringAfterLast('/')
-   val destination=w.resolve(name)
-   require(!destination.exists()){"主目录已有同名文件：$name"}
-   val temp=File.createTempFile("incoming-",".tmp",context.cacheDir)
-   try{
-    temp.outputStream().use{library.copyTo(ref,it);it.fd.sync()}
-    java.nio.file.Files.move(temp.toPath(),w.resolve(name).toPath())
-    name
-   }finally{temp.delete()}
+ internal suspend fun importHomeFile(library:DeviceLibrary,ref:DeviceRef):String =
+  importWorkspaceFile(library,ref,homeProject(),EditScope.EMPTY)
+
+ internal suspend fun importWorkspaceFile(library:DeviceLibrary,ref:DeviceRef,projectId:String,scope:EditScope):String =
+  withContext(io){workspaceLock.withLock {
+   val project=requireNotNull(dao.project(projectId)){"工作区不存在"}
+   if(scope.workDir.isBlank()) DirectoryScope.requireSelected(project)
+   val work=workspace(project,scopeOverride=scope)
+   LocalTransfer.importPicked(work,library,ref)
   }}
- }
  suspend fun deleteProject(id:String):Boolean=withContext(io){workspaceLock.withLock {
   require(id!=DirectoryScope.HOME_ID){"主目录不能删除"}
   val project=dao.project(id)?:error("工作区不存在")

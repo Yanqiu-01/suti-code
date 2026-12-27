@@ -23,8 +23,8 @@ internal sealed interface TranscriptItem {
  ):TranscriptItem {
   override val key="activity:${steps.first().id}"
   private val calls=steps.filterNot { it.kind in setOf("assistant_step","assistant","context") }
-  // A run_command and its immediately following command_job are one operation.
-  private val operations=steps.filterIndexed{i,e->e.kind!="command_job" || steps.getOrNull(i-1)?.kind!="run_command"}
+  // Pair run_command ("执行检查") with its command_job ("手机本地命令"/"运行端命令") as one operation.
+  private val operations=mergeCommandSteps(steps)
   fun effectiveStatus(e:Rows.Event):String {
    val open=e.status in setOf("RUNNING","QUEUED")
    if(!open)return e.status
@@ -32,9 +32,10 @@ internal sealed interface TranscriptItem {
    return if(closed) "INTERRUPTED" else e.status
   }
   val count=operations.count{it.kind !in setOf("assistant_step","assistant","context")}
-  val failed=operations.count{it.status=="FAILED"}
+  val failed=operations.count{it.status=="FAILED" || it.status=="TIMED_OUT"}
   val stopped=operations.count{effectiveStatus(it) in setOf("CANCELLED","INTERRUPTED")}
-  val active=steps.lastOrNull{effectiveStatus(it)=="RUNNING"}
+  val active=operations.lastOrNull{effectiveStatus(it)=="RUNNING"}
+   ?: operations.lastOrNull{effectiveStatus(it)=="QUEUED"}
   val liveSubagents=steps.count{it.kind=="subagent" && effectiveStatus(it) in setOf("RUNNING","QUEUED")}
   // No timers or effects: a disclosure belongs to one exact run phase. Results arriving in one
   // Room refresh (RUNNING already skipped) still invalidate the previous disclosure.
@@ -42,13 +43,23 @@ internal sealed interface TranscriptItem {
   val summary:String get() {
    val workers=steps.filter{it.kind=="subagent"}
    if(liveSubagents>0)return "子智能体 ${workers.size-liveSubagents}/${workers.size}"
-   active?.let{return "正在${it.title.trimEnd(' ','·')}"}
+   active?.let { step ->
+    val prefix = if (step.status == "QUEUED") "等待" else "正在"
+    val name = readFileTargetPath(step)?.substringAfterLast('/')?.takeIf { it.length in 1..32 && '\n' !in it }
+    val label = ROUTINE_TOOL_LABELS[step.kind] ?: when(step.kind) {
+     "command_job" -> "执行命令"
+     "assistant_step", "assistant" -> "准备回复"
+     else -> step.title.substringBefore(" · ").substringBefore('\n').take(24).ifBlank { "处理" }
+    }
+    return prefix + label + if (name == null) "" else " · $name"
+   }
    val parts=mutableListOf<String>()
    fun describe(n:Int,label:String){if(n>0)parts+="$label $n 次"}
    describe(calls.count{it.kind=="phone_use"},"手机操作");describe(calls.count{it.kind=="curl"},"后台 curl")
    describe(calls.count{it.kind=="web_search"},"网页搜索");describe(calls.count{it.kind=="web_open"},"读取网页")
    val uniqueReads=calls.filter{it.kind=="read_file"}.map{readFileTargetPath(it) ?: it.id}.distinct().size
-   describe(uniqueReads,"读取");describe(calls.count{it.kind in setOf("grep","search_code","find_files")},"搜索")
+   if (uniqueReads > 1) parts += "读取 $uniqueReads 个文件" else describe(uniqueReads,"读取")
+   describe(calls.count{it.kind in setOf("grep","search_code","find_files")},"搜索")
    describe(calls.count{it.kind in setOf("list_files","glob","workspace_info")},"浏览");describe(calls.count{it.kind in setOf("propose_patch","propose_patches")},"生成补丁");describe(calls.count{it.kind=="revise_patch"},"修订补丁")
    describe(calls.count{it.kind=="run_command"},"执行");describe(calls.count{it.kind=="read_patch"},"读取候选");describe(calls.count{it.kind=="retry"},"重试")
    describe(calls.count{it.kind=="subagent"},"子智能体");describe(calls.count{it.kind=="update_goal_plan"},"目标步骤");describe(calls.count{it.kind=="update_plan"},"更新计划")
@@ -81,13 +92,152 @@ internal fun readFileTargetPath(e:Rows.Event):String? {
  return target.takeIf{it.isNotBlank()}
 }
 
-/** Merge repeated paginated read_file calls targeting the same file into a single display row. */
+/** Merge each run_command with its paired command_job into a single display/accounting step. */
+internal fun mergeCommandSteps(steps:List<Rows.Event>):List<Rows.Event> {
+  if(steps.size<=1)return steps
+  val out=mutableListOf<Rows.Event>()
+  val runIndexes=mutableMapOf<String,Int>()
+  val legacyCandidates=linkedSetOf<String>()
+  fun legacyCandidate():String? {
+   while(legacyCandidates.isNotEmpty()) {
+    val id=legacyCandidates.first()
+    val candidate=runIndexes[id]?.let(out::get)
+    if(candidate==null || candidate.status in setOf("FAILED","CANCELLED","INTERRUPTED")) {
+     legacyCandidates.remove(id)
+     continue
+    }
+    return id
+   }
+   return null
+  }
+  for(step in steps) {
+   if(step.kind=="run_command") {
+    runIndexes[step.id]=out.size
+    legacyCandidates+=step.id
+    out+=step
+    continue
+   }
+   if(step.kind!="command_job") {
+    out+=step
+    continue
+   }
+   val parentId=step.patchId.trim()
+   val runId=parentId.takeIf { it.isNotEmpty() } ?: legacyCandidate()
+   val idx=runId?.let(runIndexes::remove)
+   if(runId==null || idx==null) {
+    out+=step
+    continue
+   }
+   legacyCandidates.remove(runId)
+   val runCmd=out[idx]
+   val mergedStatus=when {
+    runCmd.status in setOf("RUNNING","QUEUED") || step.status in setOf("RUNNING","QUEUED") -> "RUNNING"
+    runCmd.status=="FAILED" || step.status=="FAILED" || step.status=="TIMED_OUT" -> "FAILED"
+    runCmd.status in setOf("CANCELLED","INTERRUPTED") -> runCmd.status
+    step.status in setOf("CANCELLED","INTERRUPTED") -> step.status
+    else -> runCmd.status.ifBlank { step.status }
+   }
+   val runHasBody=runCmd.detailLoaded && runCmd.detail.isNotBlank()
+   val jobHasBody=step.detailLoaded && step.detail.isNotBlank()
+   val runIsLive=runCmd.status in setOf("RUNNING","QUEUED")
+   val archivedReceipt=!step.detailLoaded && step.detailBytes>0
+   val useRunBody=runHasBody && (runIsLive || (!jobHasBody && !archivedReceipt))
+   val useJobBody=jobHasBody && !useRunBody
+   val resolvedLoaded=useRunBody || useJobBody || (runCmd.detailLoaded && step.detailLoaded)
+   val resolvedDetail=when {
+    useRunBody -> runCmd.detail
+    useJobBody -> step.detail
+    else -> ""
+   }
+   val resolvedIds=when {
+    resolvedLoaded -> java.util.Collections.emptyList()
+    runIsLive && runCmd.detailBytes>0 -> listOf(runCmd.id)
+    step.detailBytes>0 -> listOf(step.id)
+    else -> listOf(runCmd.id)
+   }
+   out[idx]=Rows.Event().apply {
+    id=runCmd.id
+    taskId=runCmd.taskId
+    kind=runCmd.kind
+    title=runCmd.title.ifBlank { step.title }
+    detail=resolvedDetail
+    status=mergedStatus
+    patchId=runCmd.patchId
+    created=runCmd.created
+    outputTokens=runCmd.outputTokens
+    outputEstimated=runCmd.outputEstimated
+    detailVersion=runCmd.detailVersion+step.detailVersion
+    detailLoaded=resolvedLoaded
+    detailBytes=maxOf(
+     if(step.detailBytes>0) step.detailBytes else step.detail.length,
+     if(runCmd.detailBytes>0) runCmd.detailBytes else runCmd.detail.length,
+    )
+    mergedIds=resolvedIds
+   }
+  }
+  return out
+}
+
+private val ROUTINE_TOOL_LABELS = mapOf(
+ "read_file" to "读取文件",
+ "propose_patch" to "生成补丁",
+ "propose_patches" to "生成补丁",
+ "revise_patch" to "修订补丁",
+ "read_patch" to "读取候选",
+ "run_command" to "执行检查",
+ "web_search" to "网页搜索",
+ "web_open" to "读取网页",
+ "grep" to "代码搜索",
+ "search_code" to "代码搜索",
+ "find_files" to "查找文件",
+ "list_files" to "浏览文件",
+ "glob" to "匹配文件",
+ "generate_image" to "生成图片",
+ "edit_image" to "编辑图片",
+ "phone_use" to "手机操作",
+ "curl" to "后台请求",
+)
+
+/** A display group owns no text. Each member retains its own status, stream and lazy loader. */
+internal data class ToolRow(val members: List<Rows.Event>) {
+ val first get() = members.first()
+ val title: String get() = when {
+  members.size == 1 -> first.title
+  first.kind == "read_file" -> "读取 ${members.size} 个文件"
+  else -> "${ROUTINE_TOOL_LABELS.getValue(first.kind)} · ${members.size} 次"
+ }
+}
+
+internal fun toolRows(steps: List<Rows.Event>): List<ToolRow> {
+ // Mark runs before pairing receipts and merging pages: hidden events still delimit runs.
+ val runs = HashMap<String, Int>()
+ var previous: String? = null
+ var run = 0
+ for (e in steps) {
+  val label = ROUTINE_TOOL_LABELS[e.kind]
+  if (label == null || label != previous) run++
+  runs[e.id] = run
+  previous = label
+ }
+ val rows = collapsedToolSteps(steps)
+ return buildList {
+  var start = 0
+  while (start < rows.size) {
+   var end = start + 1
+   while (end < rows.size && runs[rows[end].id] == runs[rows[start].id]) end++
+   add(ToolRow(rows.subList(start, end)))
+   start = end
+  }
+ }
+}
+
 internal fun collapsedToolSteps(steps:List<Rows.Event>):List<Rows.Event> {
- if(steps.size<=1)return steps
+ val base=mergeCommandSteps(steps)
+ if(base.size<=1)return base
  val out=mutableListOf<Rows.Event>()
  val readIndexByPath=mutableMapOf<String,Int>()
  val readPartsByPath=mutableMapOf<String,MutableList<Rows.Event>>()
- for(step in steps) {
+ for(step in base) {
   val path=readFileTargetPath(step)
   if(path==null) {
    out+=step
@@ -112,7 +262,8 @@ internal fun collapsedToolSteps(steps:List<Rows.Event>):List<Rows.Event> {
    parts.any{it.status=="CANCELLED" || it.status=="INTERRUPTED"} -> parts.last{it.status=="CANCELLED" || it.status=="INTERRUPTED"}.status
    else -> parts.last().status
   }
-  val mergedDetail=parts.mapNotNull{it.detail.takeIf(String::isNotBlank)}.joinToString("\n\n---\n\n")
+  val allLoaded=parts.all{it.detailLoaded}
+  val mergedDetail=if(allLoaded) parts.mapNotNull{it.detail.takeIf(String::isNotBlank)}.joinToString("\n\n---\n\n") else ""
   out[idx]=Rows.Event().apply {
    id=first.id
    taskId=first.taskId
@@ -124,6 +275,10 @@ internal fun collapsedToolSteps(steps:List<Rows.Event>):List<Rows.Event> {
    created=first.created
    outputTokens=first.outputTokens
    outputEstimated=first.outputEstimated
+   detailVersion=parts.sumOf{it.detailVersion}
+   detailLoaded=allLoaded
+   detailBytes=parts.sumOf{if(it.detailBytes>0) it.detailBytes else it.detail.length}
+   mergedIds=if(allLoaded) java.util.Collections.emptyList() else parts.flatMap { it.mergedIds.ifEmpty { listOf(it.id) } }
   }
  }
  return out

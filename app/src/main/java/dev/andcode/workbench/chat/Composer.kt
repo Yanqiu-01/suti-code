@@ -28,6 +28,27 @@ import androidx.compose.ui.unit.dp
 import dev.andcode.core.DeviceRef
 import dev.andcode.core.ImageReference
 
+/** Ignore a second tap on the same submission, including the brief send→stop transition.
+ * The token is tied to the composed draft, not its text: the guard retains no message data. */
+internal class SendTapGuard {
+  private var sentAt = -300L
+  private var sentRevision: Any? = null
+  private var sentThread: String? = null
+
+  fun accept(revision: Any, thread: String?, stop: Boolean, now: Long): Boolean {
+    if (now - sentAt in 0L until 300L) {
+      if (!stop && sentRevision === revision) return false
+      if (stop && (sentThread == null || sentThread == thread)) return false
+    }
+    if (!stop) {
+      sentAt = now
+      sentThread = thread
+      sentRevision = revision
+    }
+    return true
+  }
+}
+
 @Composable
 internal fun Composer(
   s: WorkbenchUi,
@@ -295,6 +316,8 @@ if (s.references.isNotEmpty())
             }
             actions.submitEstimated?.invoke(metered.submissionBudget()) ?: actions.submitTask()
           }
+          val guard = remember(s.project?.id) { SendTapGuard() }
+          val revision = remember(s.composerKey, prompt, s.references, targetEntryMode, s.planMode) { Any() }
           val tap = if (!stopOnly) send else if (s.mainStopped) actions.cancelWorkers else actions.cancelTask
           val enabled = if (stopOnly) !s.mainStopped || workers else canSend
           Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -303,7 +326,10 @@ if (s.references.isNotEmpty())
               color = when { stopOnly -> c.secondaryContainer; canSend -> c.primary; else -> c.surfaceVariant },
               modifier = Modifier.size(42.dp).combinedClickable(
                 enabled = enabled || (here && !s.mainStopped), role = Role.Button,
-                onClick = { if (enabled) tap() else actions.notify("暂时无法发送，草稿已保留") },
+                onClick = {
+                  if (!enabled) actions.notify("暂时无法发送，草稿已保留")
+                  else if (s.mainStopped || guard.accept(revision, s.task?.id, stopOnly, android.os.SystemClock.uptimeMillis())) tap()
+                },
                 onLongClickLabel = "发送与停止选项",
                 onLongClick = if (here && !s.mainStopped) ({ menu = true }) else null,
               ).semantics { contentDescription = label },
@@ -424,7 +450,7 @@ private fun ComposerTools(
         modifier = Modifier.testTag("edit-scope-button"),
       )
       DropdownMenuItem(
-        text = { Text("手机与网络") },
+        text = { Text("手机工具") },
         leadingIcon = { Glyph("mobile", Modifier.size(18.dp)) },
         onClick = {
           tools = false

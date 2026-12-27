@@ -32,7 +32,9 @@ RETAIN_MAX_AGE_SECONDS=3*24*3600
 RETAIN_KEEP_RECENT=2
 RETAIN_MAX_JOBS=12
 PAYLOAD_NAMES=('work','home','tmp','output.log','command.sh')
-ARTIFACT_EXTENSIONS={'.apk','.aab','.zip','.jar','.whl'}
+# JARs (including R.jar, classes.jar and the Gradle wrapper) require save_outputs.
+ARTIFACT_EXTENSIONS={'.apk','.aab','.zip','.whl'}
+BUILD_FILES=re.compile(r'(?:^|/)(?:build/(?:intermediates|tmp|generated|kotlin|reports|test-results|outputs/native-debug-symbols)|\.gradle|gradle/wrapper|src/[^/]+/res)/',re.I)
 MEDIA_EXTENSIONS={'.jpe','.jfif','.png','.jpg','.jpeg','.webp','.gif','.bmp','.heic','.heif','.avif','.mp4','.mov','.m4v','.webm','.mkv','.3gp','.avi','.mpeg','.mpg','.3gpp'}
 TERMINAL={'COMPLETED','FAILED','CANCELLED','TIMED_OUT','INTERRUPTED'}
 ID=re.compile(r'^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$')
@@ -243,7 +245,8 @@ class Jobs:
       seen_artifacts.add(relative)
       artifacts.append({'path':relative,'bytes':size,'sha256':artifact_hash})
     except (ValueError,OSError):pass
-   for extensions in (ARTIFACT_EXTENSIONS,MEDIA_EXTENSIONS):
+   # Explicit output lists replace implicit packages. Still discover media previews.
+   for extensions in ((MEDIA_EXTENSIONS,) if save_outputs else (ARTIFACT_EXTENSIONS,MEDIA_EXTENSIONS)):
     for base,dirs,files in os.walk(work,followlinks=False):
      dirs[:]=sorted(n for n in dirs if not Path(base,n).is_symlink() and not unsafe(n))
      for name in sorted(files,key=lambda n:(Path(n).suffix.lower() not in {'.mp4','.mov','.webm','.mkv','.m4v'},n)):
@@ -251,7 +254,7 @@ class Jobs:
       if p.suffix.lower() not in extensions:continue
       try:
        relative=p.relative_to(work).as_posix();safe_parts(relative)
-       if relative in seen_artifacts:continue
+       if relative in seen_artifacts or BUILD_FILES.search(relative):continue
        with self.open_file(jid,relative) as artifact:
         size=os.fstat(artifact.fileno()).st_size
         if size>MAX_ARTIFACT or (extensions is MEDIA_EXTENSIONS and not size):continue

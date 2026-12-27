@@ -18,6 +18,7 @@
         </intent>
     </queries>
     <application
+        android:largeHeap="true"
         android:hardwareAccelerated="true"
         android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="true"

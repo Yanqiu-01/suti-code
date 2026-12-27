@@ -31,6 +31,7 @@ internal data class TaskRunStatus(
   val approval: CommandApproval? = null,
   val startedElapsedMs: Long,
   val isEnvironment: Boolean = false,
+  val pendingImport: PendingFileImport? = null,
 ) {
   fun workMillis(elapsedNow: Long): Long = (elapsedNow - startedElapsedMs).coerceAtLeast(0L)
 }
@@ -82,6 +83,7 @@ internal class TaskRuntime(private val app: Application) {
     var retryAt: Long = 0L,
     var startedElapsedMs: Long,
     val isEnvironment: Boolean = false,
+    var pendingImport: PendingFileImport? = null,
   )
 
   private class PendingApproval(
@@ -163,7 +165,12 @@ internal class TaskRuntime(private val app: Application) {
         TaskRunStatus(
           leaseId = lease.leaseId,
           taskId = lease.taskId,
-          phase = if (leaseApproval != null) "等待命令审批" else lease.phase,
+          pendingImport = lease.pendingImport,
+          phase = when {
+            lease.pendingImport != null -> "等待确认导入"
+            leaseApproval != null -> "等待命令审批"
+            else -> lease.phase
+          },
           retryAt = lease.retryAt,
           approval = leaseApproval,
           startedElapsedMs = lease.startedElapsedMs,
@@ -183,6 +190,7 @@ internal class TaskRuntime(private val app: Application) {
     val aggregatePhase =
       when {
         headApproval != null -> "等待命令审批"
+        leases.size == 1 && leases.values.first().pendingImport != null -> "等待确认导入"
         !active -> defaultPhase
         leases.size == 1 -> leases.values.first().phase
         allRetrying -> retryingLeases.minBy { it.retryAt }.phase
@@ -335,6 +343,7 @@ internal class TaskRuntime(private val app: Application) {
       serviceReadyDeferred = null
       serviceReadyDone = false
       serviceOwner = null
+      dismissImportsLocked()
       leases.clear()
       approvalQueue.forEach { it.gate.complete(false) }
       approvalQueue.clear()
@@ -394,6 +403,38 @@ internal class TaskRuntime(private val app: Application) {
     }
   }
 
+  // Each run owns its own decision; no global command-dialog queue or saved grant.
+  suspend fun confirmImport(leaseId: String, taskId: String, request: FileImportRequest): Boolean {
+    val entry = PendingFileImport(request)
+    val owner = synchronized(stateLock) {
+      val lease = leases[leaseId] ?: return false
+      if (lease.taskId != taskId || taskId.isBlank() || lease.isEnvironment) return false
+      check(lease.pendingImport == null) { "当前任务已有导入请求" }
+      lease.pendingImport = entry
+      publishLocked()
+      lease
+    }
+    return try {
+      entry.await() && synchronized(stateLock) {
+        leases[leaseId] === owner && owner.taskId == taskId && owner.pendingImport === entry
+      }
+    } finally {
+      synchronized(stateLock) {
+        if (owner.pendingImport === entry) owner.pendingImport = null
+        entry.answer(false)
+        publishLocked()
+      }
+    }
+  }
+
+  private fun dismissImportsLocked(leaseId: String? = null) {
+    leases.values.toList().filter { leaseId == null || it.leaseId == leaseId }.forEach { lease ->
+      val pending = lease.pendingImport ?: return@forEach
+      lease.pendingImport = null
+      pending.answer(false)
+    }
+  }
+
   suspend fun authorize(manual: Boolean, value: CommandApproval): Boolean =
     !manual || approve(value)
 
@@ -432,6 +473,7 @@ internal class TaskRuntime(private val app: Application) {
 
   fun stopApproval(leaseId: String? = null) {
     synchronized(stateLock) {
+      dismissImportsLocked(leaseId)
       val removed =
         if (leaseId == null) {
           approvalQueue.toList().also { approvalQueue.clear() }
@@ -440,7 +482,7 @@ internal class TaskRuntime(private val app: Application) {
           if (matching.isNotEmpty()) approvalQueue.removeAll(matching.toSet())
           matching
         }
-      if (removed.isEmpty()) return
+      if (removed.isEmpty()) { publishLocked(); return }
       removed.forEach { entry ->
         entry.gate.complete(false)
         leases[entry.leaseId]?.let { lease ->
@@ -498,6 +540,7 @@ internal class TaskRuntime(private val app: Application) {
 
   fun finish() {
     synchronized(stateLock) {
+      dismissImportsLocked()
       leases.clear()
       defaultLeaseId = ""
       serviceOwner = null
@@ -536,6 +579,7 @@ internal class TaskRuntime(private val app: Application) {
   }
 
   private fun removeLeaseLocked(leaseId: String, failurePhase: String?): Boolean {
+    dismissImportsLocked(leaseId)
     leases.remove(leaseId)
     if (defaultLeaseId == leaseId) defaultLeaseId = ""
     val matchingApprovals = approvalQueue.filter { it.leaseId == leaseId }

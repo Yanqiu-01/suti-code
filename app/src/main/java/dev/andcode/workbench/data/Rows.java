@@ -69,6 +69,9 @@ public final class Rows {
   @Nullable public Integer outputTokens=null;
   @Nullable public Boolean outputEstimated=null;
   @ColumnInfo(defaultValue="0") public long detailVersion=0;
+  @androidx.room.Ignore public boolean detailLoaded=true;
+  @androidx.room.Ignore public int detailBytes=0;
+  @androidx.room.Ignore @NonNull public java.util.List<String> mergedIds=java.util.Collections.emptyList();
  }
  @Entity(tableName="patches") public static class Patch {
   @PrimaryKey @NonNull public String id="";
@@ -83,6 +86,7 @@ public final class Rows {
   @NonNull public String journalHash="";
   @Nullable public String undoContent=null;
   public long created=0;
+  @androidx.room.Ignore public boolean bodyLoaded=true;
  }
  @Entity(tableName="composer_drafts",primaryKeys={"projectId","threadId"}) public static class ComposerDraft {
   @NonNull public String projectId="";
